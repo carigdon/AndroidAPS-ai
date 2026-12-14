@@ -18,24 +18,25 @@ data class MealRuleSettings(
  *
  * - Carbs now = the food table's carbs for the picked portions.
  * - FPU = (fat x 9 + protein x 4) / 100.
- * - Extended carbs = FPU x [MealRuleSettings.extendedCarbsPerFpu], capped at [MealRuleSettings.extendedCarbsCap].
- *   Under [MIN_EXTENDED_CARBS] g they are left out, since such a small amount is not worth a second entry.
- * - Spread: 1 h under 3 FPU, 2 h from 3 to 4.5 FPU, 3 h above 4.5 FPU; one hour more for "one step longer".
+ * - Extended carbs = FPU x [MealRuleSettings.extendedCarbsPerFpu] (10 by default, i.e. (fat x 9 + protein x 4) / 10),
+ *   capped at [MealRuleSettings.extendedCarbsCap].
+ * - Spread hours = FPU - 2, rounded to whole hours (AAPS takes whole hours), at most [MAX_HOURS]; one hour more
+ *   for "one step longer". This is the owner's own formula: hours = max((fat x 9 + protein x 4) / 100 - 2, 0).
+ * - At 2 FPU or less the formula gives 0 hours, so no extended carbs are suggested.
  */
 object MealRules {
 
-    const val MIN_EXTENDED_CARBS = 5
+    /** AAPS's own limit for a carbs duration (HardLimits.MAX_CARBS_DURATION_HOURS). */
+    const val MAX_HOURS = 10
 
     fun fpu(fatGrams: Double, proteinGrams: Double): Double =
         (fatGrams.coerceAtLeast(0.0) * 9.0 + proteinGrams.coerceAtLeast(0.0) * 4.0) / 100.0
 
+    /** Whole hours to spread the extended carbs over; 0 means the meal gets no extended carbs. */
     fun spreadHours(fpu: Double, oneStepLonger: Boolean): Int {
-        val base = when {
-            fpu < 3.0  -> 1
-            fpu <= 4.5 -> 2
-            else       -> 3
-        }
-        return if (oneStepLonger) base + 1 else base
+        val base = (fpu - 2.0).coerceAtLeast(0.0).roundToInt()
+        if (base == 0) return 0
+        return (if (oneStepLonger) base + 1 else base).coerceAtMost(MAX_HOURS)
     }
 
     fun estimate(lines: List<MealLine>, settings: MealRuleSettings = MealRuleSettings()): MealEstimate {
@@ -52,9 +53,10 @@ object MealRules {
         if (settings.suggestExtendedCarbs) {
             val raw = (fpu * settings.extendedCarbsPerFpu).roundToInt()
             val capped = raw.coerceAtMost(settings.extendedCarbsCap).coerceAtLeast(0)
-            if (capped >= MIN_EXTENDED_CARBS) {
+            val spread = spreadHours(fpu, settings.spreadOneStepLonger)
+            if (capped > 0 && spread > 0) {
                 extended = capped
-                hours = spreadHours(fpu, settings.spreadOneStepLonger)
+                hours = spread
                 if (raw > settings.extendedCarbsCap)
                     notes += "Extended carbs capped at ${settings.extendedCarbsCap} g (the rule gave $raw g)."
             }

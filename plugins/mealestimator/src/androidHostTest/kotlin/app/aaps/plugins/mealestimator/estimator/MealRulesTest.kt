@@ -17,14 +17,16 @@ class MealRulesTest {
     }
 
     @Test
-    fun spreadMatchesTheUsualSteps() {
-        assertThat(MealRules.spreadHours(2.9, false)).isEqualTo(1)
-        assertThat(MealRules.spreadHours(3.0, false)).isEqualTo(2)
-        assertThat(MealRules.spreadHours(4.5, false)).isEqualTo(2)
+    fun spreadIsFpuMinusTwoInWholeHours() {
+        assertThat(MealRules.spreadHours(2.0, false)).isEqualTo(0)
+        assertThat(MealRules.spreadHours(2.4, false)).isEqualTo(0)
+        assertThat(MealRules.spreadHours(2.5, false)).isEqualTo(1)
+        assertThat(MealRules.spreadHours(3.28, false)).isEqualTo(1)
         assertThat(MealRules.spreadHours(4.6, false)).isEqualTo(3)
-        assertThat(MealRules.spreadHours(2.0, true)).isEqualTo(2)
-        assertThat(MealRules.spreadHours(4.0, true)).isEqualTo(3)
-        assertThat(MealRules.spreadHours(6.0, true)).isEqualTo(4)
+        assertThat(MealRules.spreadHours(6.0, false)).isEqualTo(4)
+        assertThat(MealRules.spreadHours(6.0, true)).isEqualTo(5)
+        assertThat(MealRules.spreadHours(1.0, true)).isEqualTo(0)
+        assertThat(MealRules.spreadHours(30.0, false)).isEqualTo(10)
     }
 
     @Test
@@ -34,17 +36,17 @@ class MealRulesTest {
         assertThat(e.carbsNow).isEqualTo(72)
         assertThat(e.fpu).isWithin(1e-9).of(3.3)
         assertThat(e.extendedCarbs).isEqualTo(33)
-        assertThat(e.extendedHours).isEqualTo(2)
+        assertThat(e.extendedHours).isEqualTo(1)
         // 72 + 33 = 105 g in all, over the 100 g second look
         assertThat(e.needsSecondLook).isTrue()
     }
 
     @Test
     fun extendedCarbsAreCappedAndSaySo() {
-        // Steak dinner: FPU = (40*9 + 60*4)/100 = 6.0 -> 60 g, capped at 50, spread 3 h
+        // Steak dinner: FPU = (40*9 + 60*4)/100 = 6.0 -> 60 g, capped at 50, spread 6 - 2 = 4 h
         val e = MealRules.estimate(listOf(MealLine(food("Steak dinner", 20.0, 40.0, 60.0), 1.0)))
         assertThat(e.extendedCarbs).isEqualTo(50)
-        assertThat(e.extendedHours).isEqualTo(3)
+        assertThat(e.extendedHours).isEqualTo(4)
         assertThat(e.notes.joinToString()).contains("capped at 50 g")
     }
 
@@ -54,14 +56,23 @@ class MealRulesTest {
             listOf(MealLine(food("Steak dinner", 20.0, 40.0, 60.0), 1.0)),
             MealRuleSettings(spreadOneStepLonger = true)
         )
-        assertThat(e.extendedHours).isEqualTo(4)
+        assertThat(e.extendedHours).isEqualTo(5)
     }
 
     @Test
     fun smallFatAndProteinLeaveNoExtendedCarbs() {
-        // FPU = (2*9 + 1*4)/100 = 0.22 -> 2 g, under the 5 g minimum
+        // FPU = (2*9 + 1*4)/100 = 0.22, at or under 2 FPU -> 0 hours
         val e = MealRules.estimate(listOf(MealLine(food("Apple", 25.0, 2.0, 1.0), 1.0)))
         assertThat(e.carbsNow).isEqualTo(25)
+        assertThat(e.extendedCarbs).isEqualTo(0)
+        assertThat(e.extendedHours).isEqualTo(0)
+    }
+
+    @Test
+    fun twoFpuOrLessGivesNoExtendedCarbs() {
+        // 20 g fat: FPU = 1.8 -> the formula gives 0 hours
+        val e = MealRules.estimate(listOf(MealLine(food("Buttered toast", 30.0, 20.0, 0.0), 1.0)))
+        assertThat(e.fpu).isWithin(1e-9).of(1.8)
         assertThat(e.extendedCarbs).isEqualTo(0)
         assertThat(e.extendedHours).isEqualTo(0)
     }

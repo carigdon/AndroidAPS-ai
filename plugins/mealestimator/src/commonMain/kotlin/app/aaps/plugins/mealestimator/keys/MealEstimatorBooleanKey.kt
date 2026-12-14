@@ -22,7 +22,7 @@ enum class MealEstimatorBooleanKey(
         key = "meal_estimator_spread_one_step_longer",
         defaultValue = false,
         title = TextRef.Literal("Spread extended carbs one step longer"),
-        summary = TextRef.Literal("Off: 1, 2 or 3 hours as you dose now. On: 2, 3 or 4 hours")
+        summary = TextRef.Literal("Off: fat-protein units minus 2, in whole hours. On: one hour more")
     ),
     AskAi(
         key = "meal_estimator_ask_ai",
