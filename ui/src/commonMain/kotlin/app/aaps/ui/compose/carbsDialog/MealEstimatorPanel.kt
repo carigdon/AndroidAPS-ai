@@ -36,6 +36,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.aaps.core.interfaces.meal.AI_FOOD_CATEGORY
+import app.aaps.core.interfaces.meal.AI_LIST_MATCH_CATEGORY
 import app.aaps.core.interfaces.meal.FoodChoice
 import kotlin.math.roundToInt
 
@@ -123,7 +124,11 @@ internal fun MealEstimatorPanel(
 
             uiState.estimatorLines.forEachIndexed { index, line ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    val label = if (line.food.category == AI_FOOD_CATEGORY) "${line.food.name} (AI, ${line.food.unit})" else line.food.name
+                    val label = when (line.food.category) {
+                        AI_FOOD_CATEGORY -> "${line.food.name} (AI, ${line.food.unit})"
+                        AI_LIST_MATCH_CATEGORY -> "${line.food.name} (your list, ${line.food.unit})"
+                        else -> line.food.name
+                    }
                     Text(label, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                     IconButton(onClick = { onServingsChange(index, line.servings - 0.5) }) { Icon(Icons.Default.Remove, contentDescription = "Less") }
                     Text(formatServings(line.servings))
@@ -142,6 +147,12 @@ internal fun MealEstimatorPanel(
                 if (uiState.estimatorLines.any { it.food.category == AI_FOOD_CATEGORY }) {
                     Text(
                         "Includes an AI guess. Check it against what's on your plate before you use it.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                } else if (uiState.estimatorLines.any { it.food.category == AI_LIST_MATCH_CATEGORY }) {
+                    Text(
+                        "Uses your numbers, but the AI picked the food. Check the servings against your plate.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error
                     )
@@ -212,7 +223,8 @@ private fun AiLookupSection(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(food.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    val source = if (food.category == AI_LIST_MATCH_CATEGORY) "From your list" else "AI guess"
+                    Text("${food.name} ($source)", maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(
                         "${food.unit} · fat ${food.fat.roundToInt()} g · protein ${food.protein.roundToInt()} g",
                         style = MaterialTheme.typography.bodySmall,

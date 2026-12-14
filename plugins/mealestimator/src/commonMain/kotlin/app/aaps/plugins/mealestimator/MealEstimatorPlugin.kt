@@ -19,6 +19,7 @@ import app.aaps.core.keys.interfaces.Preferences
 import app.aaps.core.keys.interfaces.TextRef
 import app.aaps.core.ui.compose.preference.PreferenceSubScreenDef
 import app.aaps.plugins.mealestimator.estimator.AiFoodClient
+import app.aaps.plugins.mealestimator.estimator.AiListMatcher
 import app.aaps.plugins.mealestimator.estimator.FoodMatcher
 import app.aaps.plugins.mealestimator.estimator.MealRuleSettings
 import app.aaps.plugins.mealestimator.estimator.MealRules
@@ -114,12 +115,14 @@ class MealEstimatorPlugin(
 
     override suspend fun askAi(description: String, photoJpeg: ByteArray?): AiFoodResult {
         if (!aiReady) return AiFoodResult.Failed("The AI lookup is off. Turn it on and add your OpenRouter key in Meal estimator settings.")
-        return aiClient.ask(
+        val result = aiClient.ask(
             apiKey = preferences.get(MealEstimatorStringKey.OpenRouterApiKey),
             model = preferences.get(MealEstimatorStringKey.AiModel),
             description = description,
             photoJpeg = photoJpeg
         )
+        // Swap in the user's own logged numbers for any food the AI named that is in their list.
+        return if (result is AiFoodResult.Foods) result.copy(foods = AiListMatcher.applyFoodList(result.foods, foods())) else result
     }
 
     internal fun settings() = MealRuleSettings(

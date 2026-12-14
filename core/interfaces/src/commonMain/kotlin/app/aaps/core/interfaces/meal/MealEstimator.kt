@@ -40,6 +40,13 @@ interface MealEstimator {
 /** Category given to foods that came from the AI lookup, so the panel can mark them as guesses. */
 const val AI_FOOD_CATEGORY = "AI estimate"
 
+/**
+ * Category of a food the AI named that was found in the user's own food list: the numbers are the user's
+ * logged numbers for one of their servings; only the portion is the AI's view. [FoodChoice.unit] says what
+ * the AI saw.
+ */
+const val AI_LIST_MATCH_CATEGORY = "From your list"
+
 sealed class AiFoodResult {
 
     /** One entry per food the AI saw, grams for the whole portion ([FoodChoice.portion] 1). */
