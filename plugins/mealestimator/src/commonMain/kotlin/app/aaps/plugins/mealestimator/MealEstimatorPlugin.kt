@@ -5,6 +5,7 @@ import androidx.compose.material.icons.filled.Restaurant
 import app.aaps.core.data.plugin.PluginType
 import app.aaps.core.interfaces.db.PersistenceLayer
 import app.aaps.core.interfaces.logging.AAPSLogger
+import app.aaps.core.interfaces.meal.AiFoodResult
 import app.aaps.core.interfaces.meal.FoodChoice
 import app.aaps.core.interfaces.meal.MealEstimate
 import app.aaps.core.interfaces.meal.MealEstimator
@@ -17,17 +18,21 @@ import app.aaps.core.interfaces.resources.TextResolver
 import app.aaps.core.keys.interfaces.Preferences
 import app.aaps.core.keys.interfaces.TextRef
 import app.aaps.core.ui.compose.preference.PreferenceSubScreenDef
+import app.aaps.plugins.mealestimator.estimator.AiFoodClient
 import app.aaps.plugins.mealestimator.estimator.FoodMatcher
 import app.aaps.plugins.mealestimator.estimator.MealRuleSettings
 import app.aaps.plugins.mealestimator.estimator.MealRules
 import app.aaps.plugins.mealestimator.keys.MealEstimatorBooleanKey
 import app.aaps.plugins.mealestimator.keys.MealEstimatorIntKey
+import app.aaps.plugins.mealestimator.keys.MealEstimatorStringKey
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesIntoMap
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.IntKey
 import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.binding
+import io.ktor.client.HttpClient
+import io.ktor.client.plugins.HttpTimeout
 
 /**
  * Meal estimator (personal build).
@@ -58,7 +63,7 @@ class MealEstimatorPlugin(
         .pluginName(TextRef.Literal("Meal estimator"))
         .description(TextRef.Literal("Suggests carbs now and extended carbs in the Carbs dialog from your food list. Advisory only: you review and press OK."))
         .preferencesVisibleInSimpleMode(true),
-    ownPreferences = MealEstimatorBooleanKey.entries + MealEstimatorIntKey.entries,
+    ownPreferences = MealEstimatorBooleanKey.entries + MealEstimatorIntKey.entries + MealEstimatorStringKey.entries,
     aapsLogger, rh, preferences, notificationManager
 ), MealEstimator {
 
@@ -84,6 +89,36 @@ class MealEstimatorPlugin(
     override fun estimate(lines: List<MealLine>): MealEstimate =
         MealRules.estimate(lines, settings())
 
+    /**
+     * The optional AI lookup. Only used when the user turned it on and typed an OpenRouter key; with no key or
+     * no signal every call fails softly and the panel keeps working from the food list. Created on first use.
+     */
+    private val aiClient by lazy {
+        AiFoodClient(
+            HttpClient {
+                install(HttpTimeout) {
+                    connectTimeoutMillis = 10_000
+                    requestTimeoutMillis = 60_000
+                }
+            }
+        )
+    }
+
+    override val aiReady: Boolean
+        get() = isEnabled() &&
+            preferences.get(MealEstimatorBooleanKey.AskAi) &&
+            preferences.get(MealEstimatorStringKey.OpenRouterApiKey).isNotBlank()
+
+    override suspend fun askAi(description: String, photoJpeg: ByteArray?): AiFoodResult {
+        if (!aiReady) return AiFoodResult.Failed("The AI lookup is off. Turn it on and add your OpenRouter key in Meal estimator settings.")
+        return aiClient.ask(
+            apiKey = preferences.get(MealEstimatorStringKey.OpenRouterApiKey),
+            model = preferences.get(MealEstimatorStringKey.AiModel),
+            description = description,
+            photoJpeg = photoJpeg
+        )
+    }
+
     internal fun settings() = MealRuleSettings(
         suggestExtendedCarbs = preferences.get(MealEstimatorBooleanKey.SuggestExtendedCarbs),
         extendedCarbsPerFpu = preferences.get(MealEstimatorIntKey.ExtendedCarbsPerFpu),
@@ -100,7 +135,10 @@ class MealEstimatorPlugin(
             MealEstimatorIntKey.ExtendedCarbsPerFpu,
             MealEstimatorIntKey.ExtendedCarbsCap,
             MealEstimatorBooleanKey.SpreadOneStepLonger,
-            MealEstimatorIntKey.SecondLookGrams
+            MealEstimatorIntKey.SecondLookGrams,
+            MealEstimatorBooleanKey.AskAi,
+            MealEstimatorStringKey.OpenRouterApiKey,
+            MealEstimatorStringKey.AiModel
         ),
         icon = pluginDescription.icon
     )

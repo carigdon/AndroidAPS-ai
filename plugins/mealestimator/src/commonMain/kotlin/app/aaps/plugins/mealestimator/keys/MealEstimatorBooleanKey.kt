@@ -24,4 +24,10 @@ enum class MealEstimatorBooleanKey(
         title = TextRef.Literal("Spread extended carbs one step longer"),
         summary = TextRef.Literal("Off: 1, 2 or 3 hours as you dose now. On: 2, 3 or 4 hours")
     ),
+    AskAi(
+        key = "meal_estimator_ask_ai",
+        defaultValue = false,
+        title = TextRef.Literal("Ask AI about photos and foods not in your list"),
+        summary = TextRef.Literal("Uses your OpenRouter key and a network. Off, or with no signal, the panel works from your food list only")
+    ),
 }

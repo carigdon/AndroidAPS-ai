@@ -20,6 +20,7 @@ import app.aaps.core.interfaces.constraints.ConstraintsChecker
 import app.aaps.core.interfaces.db.PersistenceLayer
 import app.aaps.core.interfaces.iob.GlucoseStatusProvider
 import app.aaps.core.interfaces.iob.IobCobCalculator
+import app.aaps.core.interfaces.meal.AiFoodResult
 import app.aaps.core.interfaces.meal.FoodChoice
 import app.aaps.core.interfaces.meal.MealEstimator
 import app.aaps.core.interfaces.meal.MealLine
@@ -52,6 +53,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlin.concurrent.Volatile
 import kotlin.math.max
@@ -177,7 +180,55 @@ class CarbsDialogViewModel(
         val estimator = runCatching { findMealEstimator() }.getOrNull() ?: return
         mealEstimator = estimator
         mealFoods = runCatching { estimator.foods() }.getOrDefault(emptyList())
-        _uiState.update { it.copy(estimatorAvailable = true, estimatorFoodCount = mealFoods.size) }
+        val aiReady = runCatching { estimator.aiReady }.getOrDefault(false)
+        _uiState.update { it.copy(estimatorAvailable = true, estimatorFoodCount = mealFoods.size, estimatorAiReady = aiReady) }
+    }
+
+    private var aiJob: Job? = null
+
+    /**
+     * Optional AI lookup for a photo and/or the typed text. Advisory like the rest: the answer is a list of
+     * foods the user may add and adjust. Any failure (offline, no credit, odd answer) is shown as a line of
+     * text and the food list keeps working.
+     */
+    fun askEstimatorAi(photoJpeg: ByteArray? = null) {
+        val estimator = mealEstimator ?: return
+        val state = uiState.value
+        if (!state.estimatorAiReady || state.estimatorAiBusy) return
+        if (photoJpeg == null && state.estimatorQuery.isBlank()) return
+        val description = state.estimatorQuery.trim()
+        _uiState.update { it.copy(estimatorAiBusy = true, estimatorAiError = null, estimatorAiNote = null, estimatorAiResults = emptyList()) }
+        aiJob = viewModelScope.launch {
+            val result = try {
+                estimator.askAi(description, photoJpeg)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                AiFoodResult.Failed("The AI lookup failed. Your food list still works.")
+            }
+            _uiState.update {
+                when (result) {
+                    is AiFoodResult.Foods  -> it.copy(estimatorAiBusy = false, estimatorAiResults = result.foods, estimatorAiNote = result.note)
+                    is AiFoodResult.Failed -> it.copy(estimatorAiBusy = false, estimatorAiError = result.message)
+                }
+            }
+        }
+    }
+
+    fun cancelEstimatorAi() {
+        aiJob?.cancel()
+        aiJob = null
+        _uiState.update { it.copy(estimatorAiBusy = false) }
+    }
+
+    fun showEstimatorAiError(message: String) {
+        _uiState.update { it.copy(estimatorAiError = message) }
+    }
+
+    /** Adds one AI suggestion as a meal line, like a food from the list, and takes it off the suggestions. */
+    fun addEstimatorAiFood(food: FoodChoice) {
+        _uiState.update { it.copy(estimatorAiResults = it.estimatorAiResults - food) }
+        addEstimatorFood(food)
     }
 
     fun updateEstimatorQuery(query: String) {

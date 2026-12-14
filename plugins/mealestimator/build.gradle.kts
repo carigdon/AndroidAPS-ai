@@ -29,6 +29,15 @@ kotlin {
 
                 implementation(libs.jetbrains.compose.runtime)
                 implementation(libs.jetbrains.compose.material.icons.extended)
+
+                // Optional AI lookup (OpenRouter). JSON comes from core:interfaces (api).
+                implementation(libs.io.ktor.client.core)
+            }
+        }
+
+        androidMain {
+            dependencies {
+                implementation(libs.io.ktor.client.okhttp)
             }
         }
 
@@ -37,6 +46,7 @@ kotlin {
                 implementation(libs.org.junit.jupiter)
                 implementation(libs.org.junit.jupiter.api)
                 implementation(libs.com.google.truth)
+                implementation(libs.io.ktor.client.mock)
                 runtimeOnly(libs.org.junit.platform.launcher)
             }
         }

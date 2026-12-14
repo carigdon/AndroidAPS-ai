@@ -233,7 +233,11 @@ fun CarbsDialogScreen(
                     onServingsChange = viewModel::updateEstimatorServings,
                     onRemoveLine = viewModel::removeEstimatorLine,
                     onApply = viewModel::applyEstimate,
-                    onSkipExtended = viewModel::skipPendingExtendedCarbs
+                    onSkipExtended = viewModel::skipPendingExtendedCarbs,
+                    onAskAi = viewModel::askEstimatorAi,
+                    onAddAiFood = viewModel::addEstimatorAiFood,
+                    onCancelAi = viewModel::cancelEstimatorAi,
+                    onAiError = viewModel::showEstimatorAiError
                 )
             }
         }

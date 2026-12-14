@@ -20,6 +20,33 @@ interface MealEstimator {
 
     /** Carbs now, extended carbs and spread for the picked [lines], using the plugin's settings. */
     fun estimate(lines: List<MealLine>): MealEstimate
+
+    /**
+     * True when the optional AI lookup is switched on and has a key. False (the default) means the panel works
+     * from the food list only, offline, exactly as without the lookup.
+     */
+    val aiReady: Boolean get() = false
+
+    /**
+     * Asks the AI for the carbs, fat and protein of a meal from a short [description], a [photoJpeg], or both.
+     * Needs a network; any failure comes back as [AiFoodResult.Failed] with a plain message, never an exception,
+     * so the dialog keeps working. The foods it returns are guesses for the user to check, with
+     * [FoodChoice.category] set to [AI_FOOD_CATEGORY].
+     */
+    suspend fun askAi(description: String, photoJpeg: ByteArray?): AiFoodResult =
+        AiFoodResult.Failed("The AI lookup is off.")
+}
+
+/** Category given to foods that came from the AI lookup, so the panel can mark them as guesses. */
+const val AI_FOOD_CATEGORY = "AI estimate"
+
+sealed class AiFoodResult {
+
+    /** One entry per food the AI saw, grams for the whole portion ([FoodChoice.portion] 1). */
+    data class Foods(val foods: List<FoodChoice>, val note: String?) : AiFoodResult()
+
+    /** Plain-language reason, shown in the panel. */
+    data class Failed(val message: String) : AiFoodResult()
 }
 
 /** One food from the food table. Grams are per one [portion] of [unit]. */

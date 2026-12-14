@@ -8,10 +8,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Remove
+import androidx.compose.material.icons.filled.PhotoCamera
+import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Restaurant
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -19,6 +22,7 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -31,6 +35,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import app.aaps.core.interfaces.meal.AI_FOOD_CATEGORY
 import app.aaps.core.interfaces.meal.FoodChoice
 import kotlin.math.roundToInt
 
@@ -48,8 +53,14 @@ internal fun MealEstimatorPanel(
     onRemoveLine: (Int) -> Unit,
     onApply: () -> Unit,
     onSkipExtended: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onAskAi: (photoJpeg: ByteArray?) -> Unit = {},
+    onAddAiFood: (FoodChoice) -> Unit = {},
+    onCancelAi: () -> Unit = {},
+    onAiError: (String) -> Unit = {}
 ) {
+    // Created even while the AI lookup is off, because launchers must be registered unconditionally.
+    val photoPicker = rememberMealPhotoPicker(onPhoto = { onAskAi(it) }, onError = onAiError)
     var expanded by rememberSaveable { mutableStateOf(false) }
     Card(
         modifier = modifier.fillMaxWidth(),
@@ -86,7 +97,7 @@ internal fun MealEstimatorPanel(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                return@Column
+                if (!uiState.estimatorAiReady && uiState.estimatorLines.isEmpty()) return@Column
             }
 
             OutlinedTextField(
@@ -106,9 +117,14 @@ internal fun MealEstimatorPanel(
                 }
             }
 
+            if (uiState.estimatorAiReady) {
+                AiLookupSection(uiState, photoPicker, onAskAi, onAddAiFood, onCancelAi)
+            }
+
             uiState.estimatorLines.forEachIndexed { index, line ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(line.food.name, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                    val label = if (line.food.category == AI_FOOD_CATEGORY) "${line.food.name} (AI, ${line.food.unit})" else line.food.name
+                    Text(label, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                     IconButton(onClick = { onServingsChange(index, line.servings - 0.5) }) { Icon(Icons.Default.Remove, contentDescription = "Less") }
                     Text(formatServings(line.servings))
                     IconButton(onClick = { onServingsChange(index, line.servings + 0.5) }) { Icon(Icons.Default.Add, contentDescription = "More") }
@@ -123,6 +139,13 @@ internal fun MealEstimatorPanel(
                     append(" (FPU ${estimate.fpu})")
                 }
                 Text(summary, style = MaterialTheme.typography.bodyMedium)
+                if (uiState.estimatorLines.any { it.food.category == AI_FOOD_CATEGORY }) {
+                    Text(
+                        "Includes an AI guess. Check it against what's on your plate before you use it.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
                 estimate.notes.forEach { note ->
                     Text(
                         note,
@@ -133,6 +156,77 @@ internal fun MealEstimatorPanel(
                 FilledTonalButton(onClick = onApply, modifier = Modifier.fillMaxWidth()) { Text("Use these numbers") }
             }
         }
+    }
+}
+
+/** The optional AI lookup: ask about the typed text, or take or pick a photo. Shown only while it is set up. */
+@Composable
+private fun AiLookupSection(
+    uiState: CarbsDialogUiState,
+    photoPicker: MealPhotoPicker?,
+    onAskAi: (photoJpeg: ByteArray?) -> Unit,
+    onAddAiFood: (FoodChoice) -> Unit,
+    onCancelAi: () -> Unit
+) {
+    val busy = uiState.estimatorAiBusy
+    val query = uiState.estimatorQuery.trim()
+    if (query.isNotEmpty() && !busy) {
+        OutlinedButton(onClick = { onAskAi(null) }, modifier = Modifier.fillMaxWidth()) {
+            Icon(Icons.Default.AutoAwesome, contentDescription = null)
+            Text("  Ask AI about \"${query.take(30)}\"", maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+    if (photoPicker != null && !busy) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+            OutlinedButton(onClick = photoPicker.takePhoto, modifier = Modifier.weight(1f)) {
+                Icon(Icons.Default.PhotoCamera, contentDescription = null)
+                Text("  Take photo")
+            }
+            OutlinedButton(onClick = photoPicker.pickPhoto, modifier = Modifier.weight(1f)) {
+                Icon(Icons.Default.PhotoLibrary, contentDescription = null)
+                Text("  Pick photo")
+            }
+        }
+        if (query.isNotEmpty()) {
+            Text(
+                "The text above goes with the photo, so you can add details like \"half eaten\".",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+    if (busy) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Asking AI...", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+            TextButton(onClick = onCancelAi) { Text("Stop") }
+        }
+    }
+    uiState.estimatorAiError?.let {
+        Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+    }
+    if (uiState.estimatorAiResults.isNotEmpty()) {
+        Text("AI suggests (tap to add):", style = MaterialTheme.typography.labelMedium)
+        uiState.estimatorAiResults.forEach { food ->
+            Row(
+                modifier = Modifier.fillMaxWidth().clickable { onAddAiFood(food) }.padding(vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(food.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        "${food.unit} · fat ${food.fat.roundToInt()} g · protein ${food.protein.roundToInt()} g",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Text("${food.carbs.roundToInt()} g", style = MaterialTheme.typography.bodySmall)
+            }
+        }
+    }
+    uiState.estimatorAiNote?.let {
+        Text("AI note: $it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
