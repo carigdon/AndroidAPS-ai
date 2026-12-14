@@ -2,6 +2,7 @@ package app.aaps.plugins.mealestimator.estimator
 
 import app.aaps.core.interfaces.meal.AI_FOOD_CATEGORY
 import app.aaps.core.interfaces.meal.AI_LIST_MATCH_CATEGORY
+import app.aaps.core.interfaces.meal.AI_LIST_MAYBE_CATEGORY
 import app.aaps.core.interfaces.meal.FoodChoice
 import com.google.common.truth.Truth.assertThat
 import org.junit.jupiter.api.Test
@@ -41,9 +42,84 @@ class AiListMatcherTest {
     }
 
     @Test
-    fun aVagueNameDoesNotPickASpecificFood() {
-        val guess = ai("Pizza", 40.0)
-        assertThat(AiListMatcher.applyFoodList(listOf(guess), list).single().category).isEqualTo(AI_FOOD_CATEGORY)
+    fun aVagueNameKeepsTheAiGuessAndOffersMaybes() {
+        val out = AiListMatcher.applyFoodList(listOf(ai("Pizza", 40.0)), list)
+        assertThat(out[0].category).isEqualTo(AI_FOOD_CATEGORY)
+        assertThat(out.drop(1).map { it.name }).containsExactly("Pizza, Pepperoni")
+        assertThat(out[1].category).isEqualTo(AI_LIST_MAYBE_CATEGORY)
+        assertThat(out[1].carbs).isEqualTo(36.0)
+    }
+
+    // Names below are the shape Lose It uses: head word first, then descriptors and abbreviations.
+    private val loseIt = listOf(
+        mine("Shake, Core Power Elite 42, Chocolate", 9.0, 4.5, 42.0),
+        mine("Bagel, Plain", 48.0, 1.5, 10.0),
+        mine("Bagel, Plain, Slcd", 47.0),
+        mine("Sausage, Turkey & Pork, Patty, Ckd", 1.0, 9.0, 7.0),
+        mine("Eggs, Scrambled, Lrg", 1.0, 7.0, 6.0),
+        mine("Cheese, Swiss, Slice", 0.0, 8.0, 8.0),
+        mine("Cheese, Cheddar, 1 oz Slice", 0.0, 9.0, 7.0),
+        mine("Soda, Coke, Diet", 0.0),
+        mine("Bacon, Strips", 0.0, 7.0, 6.0),
+        mine("Hot Dog, K.S.", 2.0),
+        mine("Chicken Caesar Salad", 12.0),
+        mine("Sizzli, Biscuit Sausage Egg & Cheese", 30.0)
+    )
+
+    @Test
+    fun brandedProductFindsTheLoggedProduct() {
+        val out = AiListMatcher.applyFoodList(listOf(ai("Fairlife Core Power chocolate protein shake", 8.0, "1 bottle, 414 ml")), loseIt).single()
+        assertThat(out.name).isEqualTo("Shake, Core Power Elite 42, Chocolate")
+        assertThat(out.category).isEqualTo(AI_LIST_MATCH_CATEGORY)
+        assertThat(out.protein).isEqualTo(42.0)
+    }
+
+    @Test
+    fun sandwichPartsFindTheLoggedParts() {
+        val out = AiListMatcher.applyFoodList(
+            listOf(ai("Plain bagel", 55.0), ai("Sausage patty", 1.0), ai("Scrambled egg", 1.0), ai("Swiss cheese slice", 1.0)),
+            loseIt
+        )
+        assertThat(out.map { it.name }).containsExactly(
+            "Bagel, Plain", "Sausage, Turkey & Pork, Patty, Ckd", "Eggs, Scrambled, Lrg", "Cheese, Swiss, Slice"
+        ).inOrder()
+        assertThat(out.map { it.category }.toSet()).containsExactly(AI_LIST_MATCH_CATEGORY)
+    }
+
+    @Test
+    fun looserSandwichPartsStillOfferTheLoggedParts() {
+        val out = AiListMatcher.applyFoodList(listOf(ai("Bagel", 55.0), ai("Fried egg", 1.0), ai("American cheese", 1.0)), loseIt)
+        assertThat(out.filter { it.category == AI_FOOD_CATEGORY }.map { it.name }).containsExactly("Bagel", "Fried egg", "American cheese")
+        val maybes = out.filter { it.category == AI_LIST_MAYBE_CATEGORY }.map { it.name }
+        assertThat(maybes).contains("Bagel, Plain")
+        assertThat(maybes).contains("Eggs, Scrambled, Lrg")
+        assertThat(maybes).contains("Cheese, Swiss, Slice")
+        assertThat(out.filter { it.category == AI_LIST_MAYBE_CATEGORY }.all { it.unit.contains("maybe the AI's") }).isTrue()
+    }
+
+    @Test
+    fun abbreviationsAndShortTokensDoNotBlockAMatch() {
+        val out = AiListMatcher.applyFoodList(listOf(ai("Hot dog", 25.0), ai("Diet Coke", 0.0), ai("Bacon strips", 0.0)), loseIt)
+        assertThat(out.map { it.name }).containsExactly("Hot Dog, K.S.", "Soda, Coke, Diet", "Bacon, Strips").inOrder()
+    }
+
+    @Test
+    fun unrelatedFoodsStayAiGuessesWithNoMaybes() {
+        val guesses = listOf(ai("Coffee", 0.0), ai("Banana", 27.0), ai("Ranch dressing", 2.0), ai("Caesar dressing", 3.0))
+        assertThat(AiListMatcher.applyFoodList(guesses, loseIt)).isEqualTo(guesses)
+    }
+
+    @Test
+    fun maybesOnlyComeFromTheSameKindOfFood() {
+        val out = AiListMatcher.applyFoodList(listOf(ai("Fried egg", 1.0)), loseIt)
+        assertThat(out.drop(1).map { it.name }).containsExactly("Eggs, Scrambled, Lrg")
+    }
+
+    @Test
+    fun aDifferentBreadIsNotAMatch() {
+        val out = AiListMatcher.applyFoodList(listOf(ai("Sausage egg and cheese bagel", 50.0)), loseIt)
+        assertThat(out[0].category).isEqualTo(AI_FOOD_CATEGORY)
+        assertThat(out.none { it.category == AI_LIST_MATCH_CATEGORY }).isTrue()
     }
 
     @Test

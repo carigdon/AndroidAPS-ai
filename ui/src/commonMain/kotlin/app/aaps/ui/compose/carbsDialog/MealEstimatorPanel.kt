@@ -37,6 +37,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.aaps.core.interfaces.meal.AI_FOOD_CATEGORY
 import app.aaps.core.interfaces.meal.AI_LIST_MATCH_CATEGORY
+import app.aaps.core.interfaces.meal.AI_LIST_MAYBE_CATEGORY
 import app.aaps.core.interfaces.meal.FoodChoice
 import kotlin.math.roundToInt
 
@@ -126,7 +127,7 @@ internal fun MealEstimatorPanel(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     val label = when (line.food.category) {
                         AI_FOOD_CATEGORY -> "${line.food.name} (AI, ${line.food.unit})"
-                        AI_LIST_MATCH_CATEGORY -> "${line.food.name} (your list, ${line.food.unit})"
+                        AI_LIST_MATCH_CATEGORY, AI_LIST_MAYBE_CATEGORY -> "${line.food.name} (your list, ${line.food.unit})"
                         else -> line.food.name
                     }
                     Text(label, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
@@ -150,7 +151,7 @@ internal fun MealEstimatorPanel(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error
                     )
-                } else if (uiState.estimatorLines.any { it.food.category == AI_LIST_MATCH_CATEGORY }) {
+                } else if (uiState.estimatorLines.any { it.food.category == AI_LIST_MATCH_CATEGORY || it.food.category == AI_LIST_MAYBE_CATEGORY }) {
                     Text(
                         "Uses your numbers, but the AI picked the food. Check the servings against your plate.",
                         style = MaterialTheme.typography.bodySmall,
@@ -216,20 +217,24 @@ private fun AiLookupSection(
         Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
     }
     if (uiState.estimatorAiResults.isNotEmpty()) {
-        Text("AI suggests (tap to add):", style = MaterialTheme.typography.labelMedium)
+        Text("AI suggests (tap the ones to add):", style = MaterialTheme.typography.labelMedium)
         uiState.estimatorAiResults.forEach { food ->
             Row(
                 modifier = Modifier.fillMaxWidth().clickable { onAddAiFood(food) }.padding(vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    val source = if (food.category == AI_LIST_MATCH_CATEGORY) "From your list" else "AI guess"
+                    val source = when (food.category) {
+                        AI_LIST_MATCH_CATEGORY -> "From your list"
+                        AI_LIST_MAYBE_CATEGORY -> "Maybe yours"
+                        else                   -> "AI guess"
+                    }
                     Text("${food.name} ($source)", maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(
                         "${food.unit} · fat ${food.fat.roundToInt()} g · protein ${food.protein.roundToInt()} g",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
                 }

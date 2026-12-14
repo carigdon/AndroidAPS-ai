@@ -63,7 +63,7 @@ data class CarbsDialogUiState(
     /** Optional AI lookup: true only when the user turned it on and typed an OpenRouter key. */
     val estimatorAiReady: Boolean = false,
     val estimatorAiBusy: Boolean = false,
-    /** Foods the AI suggested, to add like any other food. Marked with [app.aaps.core.interfaces.meal.AI_FOOD_CATEGORY], or [app.aaps.core.interfaces.meal.AI_LIST_MATCH_CATEGORY] when matched to the user's own list. */
+    /** Foods the AI suggested, to add like any other food. Marked with [app.aaps.core.interfaces.meal.AI_FOOD_CATEGORY], or [app.aaps.core.interfaces.meal.AI_LIST_MATCH_CATEGORY] when matched to the user's own list, or [app.aaps.core.interfaces.meal.AI_LIST_MAYBE_CATEGORY] for a possible match offered beside the AI's guess. */
     val estimatorAiResults: List<FoodChoice> = emptyList(),
     val estimatorAiNote: String? = null,
     val estimatorAiError: String? = null

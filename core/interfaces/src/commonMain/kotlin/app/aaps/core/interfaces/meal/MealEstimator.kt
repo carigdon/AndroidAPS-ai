@@ -47,6 +47,12 @@ const val AI_FOOD_CATEGORY = "AI estimate"
  */
 const val AI_LIST_MATCH_CATEGORY = "From your list"
 
+/**
+ * Category of a food from the user's own list offered as a possible match for something the AI named, when no
+ * close match was found. Shown beside the AI's guess so the user can pick either; never used without a tap.
+ */
+const val AI_LIST_MAYBE_CATEGORY = "Maybe from your list"
+
 sealed class AiFoodResult {
 
     /** One entry per food the AI saw, grams for the whole portion ([FoodChoice.portion] 1). */

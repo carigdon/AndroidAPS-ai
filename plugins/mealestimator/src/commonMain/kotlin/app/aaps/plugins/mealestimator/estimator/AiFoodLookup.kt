@@ -38,7 +38,11 @@ object AiFoodLookup {
         Reply with JSON only, no other text, in exactly this shape:
         {"foods":[{"name":"...","portion":"...","carbs":0,"fat":0,"protein":0}],"note":"..."}
         Grams are for the whole portion shown or described, not per 100 g.
-        List each distinct food on its own. In "portion", say the amount you assumed, for example "1 cup, about 160 g".
+        List each distinct food on its own. For a sandwich, burger, wrap or bowl, list the bread or base and each filling
+        as separate foods, for example "Bagel", "Sausage patty", "Fried egg", "American cheese slice".
+        For a packaged product, put the brand and product name from the label in "name", for example
+        "Fairlife Core Power chocolate protein shake", and use the label's nutrition facts when you can read them.
+        In "portion", say the amount you assumed, for example "1 cup, about 160 g".
         In "note", give one short sentence on what could make the estimate wrong, such as a hidden sauce or an unclear size.
         If you see no food, reply {"foods":[],"note":"<why>"}.
     """.trimIndent()
