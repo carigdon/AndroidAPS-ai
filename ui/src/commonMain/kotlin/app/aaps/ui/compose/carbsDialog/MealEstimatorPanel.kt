@@ -242,6 +242,20 @@ private fun AiLookupSection(
             }
         }
     }
+    if (uiState.estimatorAiResults.isNotEmpty()) {
+        when {
+            uiState.estimatorAiListSize == 0 -> Text(
+                "Your food list in AAPS was empty, so nothing could be matched to it.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error
+            )
+            uiState.estimatorAiListSize > 0  -> Text(
+                "Checked against the ${uiState.estimatorAiListSize} foods in your list.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
     uiState.estimatorAiNote?.let {
         Text("AI note: $it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }

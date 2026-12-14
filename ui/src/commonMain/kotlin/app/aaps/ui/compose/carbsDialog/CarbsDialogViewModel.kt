@@ -208,7 +208,7 @@ class CarbsDialogViewModel(
             }
             _uiState.update {
                 when (result) {
-                    is AiFoodResult.Foods  -> it.copy(estimatorAiBusy = false, estimatorAiResults = result.foods, estimatorAiNote = result.note)
+                    is AiFoodResult.Foods  -> it.copy(estimatorAiBusy = false, estimatorAiResults = result.foods, estimatorAiNote = result.note, estimatorAiListSize = result.listSize)
                     is AiFoodResult.Failed -> it.copy(estimatorAiBusy = false, estimatorAiError = result.message)
                 }
             }

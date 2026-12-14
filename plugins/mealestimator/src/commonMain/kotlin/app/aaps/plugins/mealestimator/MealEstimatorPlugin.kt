@@ -5,6 +5,7 @@ import androidx.compose.material.icons.filled.Restaurant
 import app.aaps.core.data.plugin.PluginType
 import app.aaps.core.interfaces.db.PersistenceLayer
 import app.aaps.core.interfaces.logging.AAPSLogger
+import app.aaps.core.interfaces.logging.LTag
 import app.aaps.core.interfaces.meal.AiFoodResult
 import app.aaps.core.interfaces.meal.FoodChoice
 import app.aaps.core.interfaces.meal.MealEstimate
@@ -115,14 +116,23 @@ class MealEstimatorPlugin(
 
     override suspend fun askAi(description: String, photoJpeg: ByteArray?): AiFoodResult {
         if (!aiReady) return AiFoodResult.Failed("The AI lookup is off. Turn it on and add your OpenRouter key in Meal estimator settings.")
+        val list = runCatching { foods() }.getOrDefault(emptyList())
         val result = aiClient.ask(
             apiKey = preferences.get(MealEstimatorStringKey.OpenRouterApiKey),
             model = preferences.get(MealEstimatorStringKey.AiModel),
             description = description,
-            photoJpeg = photoJpeg
+            photoJpeg = photoJpeg,
+            // Names only (no numbers), so the AI can say which entry of the list it saw.
+            listNames = list.map { it.name }
         )
+        if (result !is AiFoodResult.Foods) {
+            aapsLogger.info(LTag.CORE, "MealEstimator: AI lookup failed: ${(result as? AiFoodResult.Failed)?.message}")
+            return result
+        }
+        // Written to the AAPS log so a missed match can be explained (Maintenance > Send logs, search "MealEstimator").
+        AiListMatcher.describe(result.foods, list, result.listPicks).forEach { aapsLogger.info(LTag.CORE, "MealEstimator: $it") }
         // Swap in the user's own logged numbers for any food the AI named that is in their list.
-        return if (result is AiFoodResult.Foods) result.copy(foods = AiListMatcher.applyFoodList(result.foods, foods())) else result
+        return result.copy(foods = AiListMatcher.applyFoodList(result.foods, list, result.listPicks), listSize = list.size)
     }
 
     internal fun settings() = MealRuleSettings(

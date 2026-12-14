@@ -94,7 +94,7 @@ class AiListMatcherTest {
         assertThat(maybes).contains("Bagel, Plain")
         assertThat(maybes).contains("Eggs, Scrambled, Lrg")
         assertThat(maybes).contains("Cheese, Swiss, Slice")
-        assertThat(out.filter { it.category == AI_LIST_MAYBE_CATEGORY }.all { it.unit.contains("maybe the AI's") }).isTrue()
+        assertThat(out.filter { it.category == AI_LIST_MAYBE_CATEGORY }.all { it.unit.startsWith("AI saw: ") }).isTrue()
     }
 
     @Test
@@ -164,12 +164,85 @@ class AiListMatcherTest {
         val out = AiListMatcher.applyFoodList(listOf(ai("Plain bagel", 55.0, "about 105 g")), list).single()
         assertThat(out.carbs).isEqualTo(48.0)
         assertThat(out.portion).isEqualTo(1.0)
-        assertThat(out.unit).startsWith("1 of your servings")
+        assertThat(out.unit).endsWith("1 of your servings")
     }
 
     @Test
     fun emptyListChangesNothing() {
         val guesses = listOf(ai("Plain bagel", 55.0))
         assertThat(AiListMatcher.applyFoodList(guesses, emptyList())).isEqualTo(guesses)
+    }
+
+    @Test
+    fun aProductNameOffersAMaybeWhenTheAiCallsItSomethingElse() {
+        val out = AiListMatcher.applyFoodList(listOf(ai("Fairlife Core Power high protein milk drink", 12.0, "1 bottle")), loseIt)
+        assertThat(out[0].category).isEqualTo(AI_FOOD_CATEGORY)
+        assertThat(out.drop(1).map { it.name }).containsExactly("Shake, Core Power Elite 42, Chocolate")
+        assertThat(out[1].unit).startsWith("AI saw: Fairlife Core Power high protein milk drink")
+    }
+
+    @Test
+    fun listLinesNameWhatTheAiSaw() {
+        val out = AiListMatcher.applyFoodList(listOf(ai("Plain bagel", 55.0, "1 bagel")), list).single()
+        assertThat(out.unit).startsWith("AI saw: Plain bagel, 1 bagel")
+    }
+
+    @Test
+    fun describeExplainsAMiss() {
+        val lines = AiListMatcher.describe(listOf(ai("Pad thai", 80.0), ai("Plain bagel", 55.0)), list)
+        assertThat(lines[0]).isEqualTo("Checked 2 AI food(s) against 6 food(s) in the list")
+        assertThat(lines[1]).contains("AI said \"Pad thai\"")
+        assertThat(lines[1]).contains("no match; closest: none share a word")
+        assertThat(lines[2]).contains("match: Bagel, Plain")
+    }
+
+    @Test
+    fun theBottleLabelMatchesTheLoggedShake() {
+        // Ways a model might read the fairlife Core Power 42 g chocolate bottle.
+        listOf(
+            "fairlife Core Power High Protein Milk Shake, Chocolate",
+            "Fairlife Core Power Chocolate High Protein Milk Shake (42g protein)",
+            "fairlife Core Power Chocolate 42g",
+            "Core Power High Protein Milk Shake Chocolate 42g",
+            "fa!rlife CORE POWER Chocolate Milk Shake, 42g High Quality Protein",
+            "Fairlife Core Power Chocolate Protein Shake"
+        ).forEach { name ->
+            val out = AiListMatcher.applyFoodList(listOf(ai(name, 13.0, "1 bottle (414 ml)")), loseIt)
+            assertThat(out.map { it.name to it.category }).containsExactly("Shake, Core Power Elite 42, Chocolate" to AI_LIST_MATCH_CATEGORY)
+        }
+    }
+
+    @Test
+    fun usesTheListEntryTheAiPicked() {
+        val out = AiListMatcher.applyFoodList(
+            listOf(ai("fairlife Core Power High Protein Milk Shake", 13.0, "1 bottle")), loseIt,
+            picks = listOf("Shake, Core Power Elite 42, Chocolate")
+        ).single()
+        assertThat(out.name).isEqualTo("Shake, Core Power Elite 42, Chocolate")
+        assertThat(out.category).isEqualTo(AI_LIST_MATCH_CATEGORY)
+        assertThat(out.carbs).isEqualTo(9.0)
+        assertThat(out.unit).startsWith("AI saw: fairlife Core Power High Protein Milk Shake")
+    }
+
+    @Test
+    fun aNewItemStaysAnAiGuess() {
+        // A food that is not on the list: the AI picks nothing and no word match takes over.
+        val guess = ai("Pad thai with shrimp", 80.0)
+        assertThat(AiListMatcher.applyFoodList(listOf(guess), loseIt, picks = listOf(null)).single()).isEqualTo(guess)
+    }
+
+    @Test
+    fun aNearMissProductIsNotTakenAsTheLoggedOne() {
+        // Another flavor of the same brand: the AI's own estimate comes first; the logged shake is only a maybe.
+        val out = AiListMatcher.applyFoodList(listOf(ai("fairlife Core Power Vanilla 26g", 9.0, "1 bottle")), loseIt, picks = listOf(null))
+        assertThat(out[0].category).isEqualTo(AI_FOOD_CATEGORY)
+        assertThat(out.none { it.category == AI_LIST_MATCH_CATEGORY }).isTrue()
+    }
+
+    @Test
+    fun aPickThatIsNotOnTheListOrSharesNoWordIsIgnored() {
+        val guess = ai("Pad thai", 80.0)
+        assertThat(AiListMatcher.applyFoodList(listOf(guess), loseIt, picks = listOf("Pad Thai, Chicken")).single()).isEqualTo(guess)
+        assertThat(AiListMatcher.applyFoodList(listOf(guess), loseIt, picks = listOf("Bagel, Plain")).single()).isEqualTo(guess)
     }
 }

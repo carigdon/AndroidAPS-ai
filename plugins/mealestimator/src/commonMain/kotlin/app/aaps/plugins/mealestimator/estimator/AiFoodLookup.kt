@@ -47,20 +47,46 @@ object AiFoodLookup {
         If you see no food, reply {"foods":[],"note":"<why>"}.
     """.trimIndent()
 
+    /** At most this many names of the user's list go with a request, so a huge list can't blow up its size. */
+    internal const val MAX_LIST_NAMES = 600
+    private const val MAX_LIST_CHARS = 30_000
+
+    /** Asks the model to name the matching entry of the user's own list, word for word, or to leave it out. */
+    internal fun listPrompt(listNames: List<String>): String? {
+        val names = listNames.map { it.trim() }.filter { it.isNotEmpty() }.distinct().take(MAX_LIST_NAMES)
+        if (names.isEmpty()) return null
+        val lines = StringBuilder()
+        for (name in names) {
+            if (lines.length + name.length > MAX_LIST_CHARS) break
+            lines.append("- ").append(name).append('\n')
+        }
+        return """
+            The person keeps their own food list, copied below, with names as their food log writes them
+            (food first, then details and abbreviations, for example "Shake, Core Power Elite 42, Chocolate").
+            For each food you list, add "list_match" with the entry from this list that is the same food or product,
+            copied exactly, even when the wording differs from the label (extra brand words, a missing word like
+            "Elite", "42g" written as "42"). Many foods will not be on the list: then use null, and never force a match.
+            A similar but different item is not a match: another flavor, another size or protein amount, another brand,
+            another variety (an everything bagel is not a plain bagel) or another kind of food. When unsure, use null.
+            Their food list:
+        """.trimIndent() + "\n" + lines.toString().trimEnd()
+    }
+
     @OptIn(ExperimentalEncodingApi::class)
-    fun requestBody(model: String, description: String, photoJpeg: ByteArray?): String {
+    fun requestBody(model: String, description: String, photoJpeg: ByteArray?, listNames: List<String> = emptyList()): String {
         val text = when {
             photoJpeg != null && description.isNotBlank() -> "Estimate this meal. The person says: $description"
             photoJpeg != null                             -> "Estimate the meal in this photo."
             else                                          -> "Estimate this food or meal: $description"
         }
+        val system = listPrompt(listNames)?.let { SYSTEM_PROMPT + "\n\n" + it } ?: SYSTEM_PROMPT
         val body = buildJsonObject {
             put("model", model)
             put("max_tokens", MAX_TOKENS)
             putJsonArray("messages") {
                 addJsonObject {
                     put("role", "system")
-                    put("content", SYSTEM_PROMPT)
+                    put("content", system)
                 }
                 addJsonObject {
                     put("role", "user")
@@ -117,15 +143,19 @@ object AiFoodLookup {
         val obj = runCatching { json.parseToJsonElement(content.substring(start, end + 1)) as? JsonObject }.getOrNull()
             ?: return AiFoodResult.Failed("The AI's answer wasn't in the expected form. Try again.")
         val note = (obj["note"] as? JsonPrimitive)?.content?.trim()?.take(200)?.ifBlank { null }
-        val foods = (obj["foods"] as? JsonArray).orEmpty()
+        val items = (obj["foods"] as? JsonArray).orEmpty()
             .mapNotNull { it as? JsonObject }
-            .mapNotNull { toFood(it) }
+            .mapNotNull { item -> toFood(item)?.let { it to listMatch(item) } }
             .take(MAX_FOODS)
+        val foods = items.map { it.first }
         if (foods.isEmpty()) return AiFoodResult.Failed(note ?: "The AI found no food to estimate.")
         if (foods.sumOf { it.carbs } > MAX_TOTAL_CARBS)
             return AiFoodResult.Failed("The AI's numbers look wrong (over ${MAX_TOTAL_CARBS.toInt()} g carbs). Not used.")
-        return AiFoodResult.Foods(foods, note)
+        return AiFoodResult.Foods(foods, note, listPicks = items.map { it.second })
     }
+
+    private fun listMatch(item: JsonObject): String? =
+        (item["list_match"] as? JsonPrimitive)?.takeIf { it.isString }?.content?.trim()?.take(120)?.ifBlank { null }
 
     private fun toFood(item: JsonObject): FoodChoice? {
         val name = (item["name"] as? JsonPrimitive)?.content?.trim()?.take(60)

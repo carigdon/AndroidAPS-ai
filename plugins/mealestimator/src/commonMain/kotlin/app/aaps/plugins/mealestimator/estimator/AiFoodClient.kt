@@ -19,7 +19,7 @@ import kotlinx.coroutines.CancellationException
  */
 class AiFoodClient(private val http: HttpClient) {
 
-    suspend fun ask(apiKey: String, model: String, description: String, photoJpeg: ByteArray?): AiFoodResult {
+    suspend fun ask(apiKey: String, model: String, description: String, photoJpeg: ByteArray?, listNames: List<String> = emptyList()): AiFoodResult {
         if (apiKey.isBlank()) return AiFoodResult.Failed("Add your OpenRouter key in Meal estimator settings.")
         if (description.isBlank() && photoJpeg == null) return AiFoodResult.Failed("Type a food or add a photo first.")
         return try {
@@ -27,7 +27,7 @@ class AiFoodClient(private val http: HttpClient) {
                 header(HttpHeaders.Authorization, "Bearer ${apiKey.trim()}")
                 header("X-Title", "AAPS meal estimator")
                 contentType(ContentType.Application.Json)
-                setBody(AiFoodLookup.requestBody(model.ifBlank { AI_MODEL_FALLBACK }, description.trim(), photoJpeg))
+                setBody(AiFoodLookup.requestBody(model.ifBlank { AI_MODEL_FALLBACK }, description.trim(), photoJpeg, listNames))
             }
             if (!response.status.isSuccess()) AiFoodResult.Failed(AiFoodLookup.httpErrorMessage(response.status.value))
             else AiFoodLookup.parseResponse(response.bodyAsText())

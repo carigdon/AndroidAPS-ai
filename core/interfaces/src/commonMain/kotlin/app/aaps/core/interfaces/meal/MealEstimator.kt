@@ -56,7 +56,14 @@ const val AI_LIST_MAYBE_CATEGORY = "Maybe from your list"
 sealed class AiFoodResult {
 
     /** One entry per food the AI saw, grams for the whole portion ([FoodChoice.portion] 1). */
-    data class Foods(val foods: List<FoodChoice>, val note: String?) : AiFoodResult()
+    data class Foods(
+        val foods: List<FoodChoice>,
+        val note: String?,
+        /** For each food, the entry of the user's own list that the AI said is the same food, or null. */
+        val listPicks: List<String?> = emptyList(),
+        /** How many foods of the user's list the answer was checked against; -1 when not checked. */
+        val listSize: Int = -1
+    ) : AiFoodResult()
 
     /** Plain-language reason, shown in the panel. */
     data class Failed(val message: String) : AiFoodResult()

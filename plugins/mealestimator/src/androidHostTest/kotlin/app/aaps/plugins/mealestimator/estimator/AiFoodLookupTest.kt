@@ -105,4 +105,17 @@ class AiFoodLookupTest {
         assertThat(AiFoodLookup.httpErrorMessage(401)).contains("key")
         assertThat(AiFoodLookup.httpErrorMessage(500)).contains("500")
     }
+
+    @Test
+    fun sendsTheListNamesAndReadsTheAiPick() {
+        val body = AiFoodLookup.requestBody("m", "shake", null, listOf("Shake, Core Power Elite 42, Chocolate", "Bagel, Plain"))
+        assertThat(body).contains("Shake, Core Power Elite 42, Chocolate")
+        assertThat(body).contains("never force a match")
+        assertThat(AiFoodLookup.requestBody("m", "shake", null)).doesNotContain("list_match")
+        val result = AiFoodLookup.parseFoods(
+            """{"foods":[{"name":"Core Power","portion":"1 bottle","carbs":9,"fat":4,"protein":42,"list_match":"Shake, Core Power Elite 42, Chocolate"},
+               {"name":"Banana","portion":"1 medium","carbs":27,"fat":0,"protein":1,"list_match":null}],"note":"ok"}"""
+        ) as app.aaps.core.interfaces.meal.AiFoodResult.Foods
+        assertThat(result.listPicks).containsExactly("Shake, Core Power Elite 42, Chocolate", null).inOrder()
+    }
 }

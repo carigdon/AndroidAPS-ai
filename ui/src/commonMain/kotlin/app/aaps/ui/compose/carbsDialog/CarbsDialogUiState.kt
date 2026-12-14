@@ -51,6 +51,8 @@ data class CarbsDialogUiState(
     // these keep their defaults and the dialog behaves exactly as stock AAPS.
     val estimatorAvailable: Boolean = false,
     val estimatorFoodCount: Int = 0,
+    /** How many foods of the list the last AI answer was checked against; -1 when not known. */
+    val estimatorAiListSize: Int = -1,
     val estimatorQuery: String = "",
     val estimatorResults: List<FoodChoice> = emptyList(),
     val estimatorLines: List<MealLine> = emptyList(),
