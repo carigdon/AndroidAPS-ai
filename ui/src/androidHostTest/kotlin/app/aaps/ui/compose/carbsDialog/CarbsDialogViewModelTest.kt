@@ -19,6 +19,7 @@ import app.aaps.core.interfaces.constraints.ConstraintsChecker
 import app.aaps.core.interfaces.db.PersistenceLayer
 import app.aaps.core.interfaces.iob.GlucoseStatusProvider
 import app.aaps.core.interfaces.iob.IobCobCalculator
+import app.aaps.core.interfaces.plugin.ActivePlugin
 import app.aaps.core.interfaces.profile.ProfileUtil
 import app.aaps.core.interfaces.resources.ResourceHelper
 import app.aaps.core.interfaces.rx.bus.RxBus
@@ -69,6 +70,8 @@ internal class CarbsDialogViewModelTest {
     @Mock private lateinit var dateUtil: DateUtil
     @Mock private lateinit var rxBus: RxBus
     @Mock private lateinit var nsClient: NsClient
+    // No Meal estimator plugin in the list (Mockito answers an empty list): the dialog stays stock.
+    @Mock private lateinit var activePlugin: ActivePlugin
 
     private val main = StandardTestDispatcher()
     private val role = MutableStateFlow(ClientRole.Admin)
@@ -87,7 +90,7 @@ internal class CarbsDialogViewModelTest {
     private fun create() = CarbsDialogViewModel(
         constraintChecker, profileUtil, iobCobCalculator, glucoseStatusProvider, automation,
         batchExecutor, persistenceLayer, preferences, config, rh, dateUtil, rxBus,
-        CoroutineScope(UnconfinedTestDispatcher()), nsClient
+        CoroutineScope(UnconfinedTestDispatcher()), nsClient, activePlugin
     )
 
     /**

@@ -1,6 +1,9 @@
 package app.aaps.ui.compose.carbsDialog
 
 import androidx.compose.runtime.Immutable
+import app.aaps.core.interfaces.meal.FoodChoice
+import app.aaps.core.interfaces.meal.MealEstimate
+import app.aaps.core.interfaces.meal.MealLine
 import app.aaps.core.data.model.GlucoseUnit
 
 @Immutable
@@ -42,7 +45,21 @@ data class CarbsDialogUiState(
     val activityTtTarget: Double = 0.0,
     val activityTtDuration: Int = 0,
     val maxCarbsDurationHours: Long = 10,
-    val simpleMode: Boolean = true
+    val simpleMode: Boolean = true,
+
+    // Meal estimator (personal build). Only filled while the Meal estimator plugin is enabled; with it off
+    // these keep their defaults and the dialog behaves exactly as stock AAPS.
+    val estimatorAvailable: Boolean = false,
+    val estimatorFoodCount: Int = 0,
+    val estimatorQuery: String = "",
+    val estimatorResults: List<FoodChoice> = emptyList(),
+    val estimatorLines: List<MealLine> = emptyList(),
+    val estimate: MealEstimate? = null,
+    /** Extended carbs waiting for their own second confirmation after OK (0 = none). */
+    val pendingExtendedCarbs: Int = 0,
+    val pendingExtendedHours: Int = 0,
+    /** When "Use these numbers" was pressed, to drop an estimate that has gone stale. */
+    val estimateAppliedAt: Long = 0L
 )
 
 val CarbsDialogUiState.eventTimeChanged: Boolean
