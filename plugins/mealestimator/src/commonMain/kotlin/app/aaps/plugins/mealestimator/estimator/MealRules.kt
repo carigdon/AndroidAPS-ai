@@ -10,8 +10,13 @@ data class MealRuleSettings(
     val extendedCarbsPerFpu: Int = 10,
     val extendedCarbsCap: Int = 50,
     val spreadOneStepLonger: Boolean = false,
-    val secondLookGrams: Int = 100
+    val secondLookGrams: Int = 100,
+    /** What to suggest when the formula gives 0 hours (2 FPU or less). See [SmallFpuMeals]. */
+    val smallFpuMeals: SmallFpuMeals = SmallFpuMeals.NO_EXTENDED
 )
+
+/** Handling of meals whose fat and protein come to 2 FPU or less, where the hours formula gives 0. */
+enum class SmallFpuMeals { NO_EXTENDED, ONE_HOUR, ADD_TO_CARBS_NOW }
 
 /**
  * Pure rules, no Android, no network, no AI. These are what run when the phone is offline.
@@ -22,12 +27,16 @@ data class MealRuleSettings(
  *   capped at [MealRuleSettings.extendedCarbsCap].
  * - Spread hours = FPU - 2, rounded to whole hours (AAPS takes whole hours), at most [MAX_HOURS]; one hour more
  *   for "one step longer". This is the owner's own formula: hours = max((fat x 9 + protein x 4) / 100 - 2, 0).
- * - At 2 FPU or less the formula gives 0 hours, so no extended carbs are suggested.
+ * - At 2 FPU or less the formula gives 0 hours. By default no extended carbs are suggested then; the user can
+ *   choose 1 hour instead, or add those grams to carbs now. Under [MIN_SMALL_MEAL_GRAMS] g nothing is added.
  */
 object MealRules {
 
     /** AAPS's own limit for a carbs duration (HardLimits.MAX_CARBS_DURATION_HOURS). */
     const val MAX_HOURS = 10
+
+    /** Smallest amount the small-meal choices add, so a few grams of rounding noise never become an entry. */
+    const val MIN_SMALL_MEAL_GRAMS = 5
 
     fun fpu(fatGrams: Double, proteinGrams: Double): Double =
         (fatGrams.coerceAtLeast(0.0) * 9.0 + proteinGrams.coerceAtLeast(0.0) * 4.0) / 100.0
@@ -45,7 +54,7 @@ object MealRules {
         val fat = used.sumOf { it.food.fat * it.servings }
         val protein = used.sumOf { it.food.protein * it.servings }
         val fpu = fpu(fat, protein)
-        val carbsNow = carbs.roundToInt().coerceAtLeast(0)
+        var carbsNow = carbs.roundToInt().coerceAtLeast(0)
 
         val notes = mutableListOf<String>()
         var extended = 0
@@ -59,6 +68,18 @@ object MealRules {
                 hours = spread
                 if (raw > settings.extendedCarbsCap)
                     notes += "Extended carbs capped at ${settings.extendedCarbsCap} g (the rule gave $raw g)."
+            } else if (capped >= MIN_SMALL_MEAL_GRAMS) {
+                when (settings.smallFpuMeals) {
+                    SmallFpuMeals.NO_EXTENDED      -> Unit
+                    SmallFpuMeals.ONE_HOUR         -> {
+                        extended = capped
+                        hours = if (settings.spreadOneStepLonger) 2 else 1
+                    }
+                    SmallFpuMeals.ADD_TO_CARBS_NOW -> {
+                        carbsNow += capped
+                        notes += "Includes $capped g for fat and protein."
+                    }
+                }
             }
         }
         val missingMacros = used.filter { it.food.fat == 0.0 && it.food.protein == 0.0 && it.food.carbs > 0.0 }

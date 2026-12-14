@@ -78,6 +78,38 @@ class MealRulesTest {
     }
 
     @Test
+    fun smallMealCanGetOneHour() {
+        val toast = listOf(MealLine(food("Buttered toast", 30.0, 20.0, 0.0), 1.0))
+        val e = MealRules.estimate(toast, MealRuleSettings(smallFpuMeals = SmallFpuMeals.ONE_HOUR))
+        assertThat(e.carbsNow).isEqualTo(30)
+        assertThat(e.extendedCarbs).isEqualTo(18)
+        assertThat(e.extendedHours).isEqualTo(1)
+        val longer = MealRules.estimate(toast, MealRuleSettings(smallFpuMeals = SmallFpuMeals.ONE_HOUR, spreadOneStepLonger = true))
+        assertThat(longer.extendedHours).isEqualTo(2)
+    }
+
+    @Test
+    fun smallMealCanAddToCarbsNow() {
+        val e = MealRules.estimate(
+            listOf(MealLine(food("Buttered toast", 30.0, 20.0, 0.0), 1.0)),
+            MealRuleSettings(smallFpuMeals = SmallFpuMeals.ADD_TO_CARBS_NOW)
+        )
+        assertThat(e.carbsNow).isEqualTo(48)
+        assertThat(e.extendedCarbs).isEqualTo(0)
+        assertThat(e.extendedHours).isEqualTo(0)
+        assertThat(e.notes.joinToString()).contains("18 g for fat and protein")
+    }
+
+    @Test
+    fun smallMealChoicesIgnoreAFewGrams() {
+        // Apple: FPU 0.22 -> 2 g, under the 5 g floor, so nothing is added whatever the choice
+        val apple = listOf(MealLine(food("Apple", 25.0, 2.0, 1.0), 1.0))
+        val e = MealRules.estimate(apple, MealRuleSettings(smallFpuMeals = SmallFpuMeals.ADD_TO_CARBS_NOW))
+        assertThat(e.carbsNow).isEqualTo(25)
+        assertThat(MealRules.estimate(apple, MealRuleSettings(smallFpuMeals = SmallFpuMeals.ONE_HOUR)).extendedCarbs).isEqualTo(0)
+    }
+
+    @Test
     fun extendedCarbsCanBeTurnedOff() {
         val e = MealRules.estimate(
             listOf(MealLine(food("Pizza slice", 36.0, 12.0, 14.0), 2.0)),

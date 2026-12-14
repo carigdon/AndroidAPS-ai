@@ -15,7 +15,8 @@ enum class MealEstimatorIntKey(
     override val summary: TextRef? = null,
     override val preferenceType: PreferenceType = PreferenceType.TEXT_FIELD,
     override val dependency: BooleanPreferenceKey? = null,
-    override val unitType: UnitType = UnitType.NONE
+    override val unitType: UnitType = UnitType.NONE,
+    override val entries: Map<Int, TextRef> = emptyMap()
 ) : IntPreferenceKey {
 
     ExtendedCarbsPerFpu(
@@ -37,6 +38,21 @@ enum class MealEstimatorIntKey(
         dependency = MealEstimatorBooleanKey.SuggestExtendedCarbs,
         unitType = UnitType.GRAMS
     ),
+    SmallFpuMeals(
+        key = "meal_estimator_small_fpu_meals",
+        defaultValue = SMALL_FPU_NO_EXTENDED,
+        min = SMALL_FPU_NO_EXTENDED,
+        max = SMALL_FPU_ADD_TO_CARBS_NOW,
+        title = TextRef.Literal("Meals at 2 fat-protein units or less"),
+        summary = TextRef.Literal("Your formula gives these 0 hours. Choose what the panel suggests for them"),
+        preferenceType = PreferenceType.LIST,
+        dependency = MealEstimatorBooleanKey.SuggestExtendedCarbs,
+        entries = mapOf(
+            SMALL_FPU_NO_EXTENDED to TextRef.Literal("No extended carbs"),
+            SMALL_FPU_ONE_HOUR to TextRef.Literal("Extended carbs over 1 hour"),
+            SMALL_FPU_ADD_TO_CARBS_NOW to TextRef.Literal("Add them to carbs now")
+        )
+    ),
     SecondLookGrams(
         key = "meal_estimator_second_look_grams",
         defaultValue = 100,
@@ -47,3 +63,7 @@ enum class MealEstimatorIntKey(
         unitType = UnitType.GRAMS
     ),
 }
+
+const val SMALL_FPU_NO_EXTENDED = 0
+const val SMALL_FPU_ONE_HOUR = 1
+const val SMALL_FPU_ADD_TO_CARBS_NOW = 2

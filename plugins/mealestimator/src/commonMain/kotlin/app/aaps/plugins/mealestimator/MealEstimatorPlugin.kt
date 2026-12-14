@@ -22,6 +22,9 @@ import app.aaps.plugins.mealestimator.estimator.AiFoodClient
 import app.aaps.plugins.mealestimator.estimator.FoodMatcher
 import app.aaps.plugins.mealestimator.estimator.MealRuleSettings
 import app.aaps.plugins.mealestimator.estimator.MealRules
+import app.aaps.plugins.mealestimator.estimator.SmallFpuMeals
+import app.aaps.plugins.mealestimator.keys.SMALL_FPU_ADD_TO_CARBS_NOW
+import app.aaps.plugins.mealestimator.keys.SMALL_FPU_ONE_HOUR
 import app.aaps.plugins.mealestimator.keys.MealEstimatorBooleanKey
 import app.aaps.plugins.mealestimator.keys.MealEstimatorIntKey
 import app.aaps.plugins.mealestimator.keys.MealEstimatorStringKey
@@ -124,7 +127,12 @@ class MealEstimatorPlugin(
         extendedCarbsPerFpu = preferences.get(MealEstimatorIntKey.ExtendedCarbsPerFpu),
         extendedCarbsCap = preferences.get(MealEstimatorIntKey.ExtendedCarbsCap),
         spreadOneStepLonger = preferences.get(MealEstimatorBooleanKey.SpreadOneStepLonger),
-        secondLookGrams = preferences.get(MealEstimatorIntKey.SecondLookGrams)
+        secondLookGrams = preferences.get(MealEstimatorIntKey.SecondLookGrams),
+        smallFpuMeals = when (preferences.get(MealEstimatorIntKey.SmallFpuMeals)) {
+            SMALL_FPU_ONE_HOUR         -> SmallFpuMeals.ONE_HOUR
+            SMALL_FPU_ADD_TO_CARBS_NOW -> SmallFpuMeals.ADD_TO_CARBS_NOW
+            else                       -> SmallFpuMeals.NO_EXTENDED
+        }
     )
 
     override fun getPreferenceScreenContent() = PreferenceSubScreenDef(
@@ -135,6 +143,7 @@ class MealEstimatorPlugin(
             MealEstimatorIntKey.ExtendedCarbsPerFpu,
             MealEstimatorIntKey.ExtendedCarbsCap,
             MealEstimatorBooleanKey.SpreadOneStepLonger,
+            MealEstimatorIntKey.SmallFpuMeals,
             MealEstimatorIntKey.SecondLookGrams,
             MealEstimatorBooleanKey.AskAi,
             MealEstimatorStringKey.OpenRouterApiKey,
