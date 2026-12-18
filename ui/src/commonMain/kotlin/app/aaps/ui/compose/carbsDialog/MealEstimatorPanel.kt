@@ -6,24 +6,29 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AddCircleOutline
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.PhotoLibrary
+import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Restaurant
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -114,6 +119,7 @@ internal fun MealEstimatorPanel(
                     modifier = Modifier.fillMaxWidth().clickable { onAddFood(food) }.padding(vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    AddIcon()
                     Text(food.name, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                     Text("${food.carbs.roundToInt()} g", style = MaterialTheme.typography.bodySmall)
                 }
@@ -123,14 +129,54 @@ internal fun MealEstimatorPanel(
                 AiLookupSection(uiState, photoPicker, onAskAi, onAddAiFood, onCancelAi)
             }
 
+            if (uiState.estimatorLines.isNotEmpty() || uiState.estimate != null) {
+                HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp), color = MaterialTheme.colorScheme.outlineVariant)
+                MealSection(uiState, onServingsChange, onRemoveLine, onApply)
+            }
+        }
+    }
+}
+
+/**
+ * The foods picked for this meal, in a tinted box with a tick on each line, so they stand apart from the
+ * search results and AI suggestions above, which are not counted until tapped.
+ */
+@Composable
+private fun MealSection(
+    uiState: CarbsDialogUiState,
+    onServingsChange: (index: Int, servings: Double) -> Unit,
+    onRemoveLine: (Int) -> Unit,
+    onApply: () -> Unit
+) {
+    Surface(
+        color = MaterialTheme.colorScheme.primaryContainer,
+        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+        shape = MaterialTheme.shapes.medium,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            val count = uiState.estimatorLines.size
+            Text(
+                "In your meal: $count ${if (count == 1) "food" else "foods"}, counted below",
+                style = MaterialTheme.typography.labelLarge
+            )
             uiState.estimatorLines.forEachIndexed { index, line ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    val label = when (line.food.category) {
-                        AI_FOOD_CATEGORY -> "${line.food.name} (AI, ${line.food.unit})"
-                        AI_LIST_MATCH_CATEGORY, AI_LIST_MAYBE_CATEGORY -> "${line.food.name} (your list, ${line.food.unit})"
-                        else -> line.food.name
+                    Icon(
+                        Icons.Default.CheckCircle,
+                        contentDescription = "Counted",
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(end = 6.dp).size(20.dp)
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        val label = when (line.food.category) {
+                            AI_FOOD_CATEGORY -> "${line.food.name} (AI, ${line.food.unit})"
+                            AI_LIST_MATCH_CATEGORY, AI_LIST_MAYBE_CATEGORY -> "${line.food.name} (your list, ${line.food.unit})"
+                            else -> line.food.name
+                        }
+                        Text(label, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Text("${(line.food.carbs * line.servings).roundToInt()} g carbs", style = MaterialTheme.typography.bodySmall)
                     }
-                    Text(label, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                     IconButton(onClick = { onServingsChange(index, line.servings - 0.5) }) { Icon(Icons.Default.Remove, contentDescription = "Less") }
                     Text(formatServings(line.servings))
                     IconButton(onClick = { onServingsChange(index, line.servings + 0.5) }) { Icon(Icons.Default.Add, contentDescription = "More") }
@@ -139,6 +185,7 @@ internal fun MealEstimatorPanel(
             }
 
             uiState.estimate?.let { estimate ->
+                HorizontalDivider(color = MaterialTheme.colorScheme.outline)
                 val summary = buildString {
                     append("Carbs now ${estimate.carbsNow} g")
                     if (estimate.extendedCarbs > 0) append(", then ${estimate.extendedCarbs} g extended over ${estimate.extendedHours} h")
@@ -162,7 +209,7 @@ internal fun MealEstimatorPanel(
                     Text(
                         note,
                         style = MaterialTheme.typography.bodySmall,
-                        color = if (estimate.needsSecondLook) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+                        color = if (estimate.needsSecondLook) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onPrimaryContainer
                     )
                 }
                 FilledTonalButton(onClick = onApply, modifier = Modifier.fillMaxWidth()) { Text("Use these numbers") }
@@ -217,12 +264,13 @@ private fun AiLookupSection(
         Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
     }
     if (uiState.estimatorAiResults.isNotEmpty()) {
-        Text("AI suggests (tap the ones to add):", style = MaterialTheme.typography.labelMedium)
+        Text("AI suggests, not counted yet. Tap a food to add it to your meal:", style = MaterialTheme.typography.labelMedium)
         uiState.estimatorAiResults.forEach { food ->
             Row(
                 modifier = Modifier.fillMaxWidth().clickable { onAddAiFood(food) }.padding(vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                AddIcon()
                 Column(modifier = Modifier.weight(1f)) {
                     val source = when (food.category) {
                         AI_LIST_MATCH_CATEGORY -> "From your list"
@@ -259,6 +307,17 @@ private fun AiLookupSection(
     uiState.estimatorAiNote?.let {
         Text("AI note: $it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
+}
+
+/** Marks a row that is not in the meal yet: tapping it adds the food. */
+@Composable
+private fun AddIcon() {
+    Icon(
+        Icons.Default.AddCircleOutline,
+        contentDescription = "Add to meal",
+        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(end = 6.dp).size(20.dp)
+    )
 }
 
 private fun formatServings(servings: Double): String =
