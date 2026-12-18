@@ -30,7 +30,6 @@ include ':plugins:calibration'
 include ':plugins:configuration'
 include ':plugins:constraints'
 include ':plugins:main'
-include ':plugins:mealestimator' // personal build: meal estimator in the Carbs dialog
 include ':plugins:sensitivity'
 include ':plugins:smoothing'
 include ':plugins:source'

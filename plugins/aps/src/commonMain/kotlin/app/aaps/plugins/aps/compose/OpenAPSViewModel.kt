@@ -2,7 +2,6 @@ package app.aaps.plugins.aps.compose
 
 import androidx.compose.runtime.Immutable
 import app.aaps.core.interfaces.aps.APS
-import app.aaps.core.interfaces.aps.APSResult
 import app.aaps.core.interfaces.aps.AutosensResult
 import app.aaps.core.interfaces.aps.CurrentTemp
 import app.aaps.core.interfaces.aps.GlucoseStatus
@@ -19,8 +18,6 @@ import app.aaps.core.ui.CoreUiStrings
 import app.aaps.plugins.aps.ApsStrings
 import app.aaps.plugins.aps.events.EventOpenAPSUpdateGui
 import app.aaps.plugins.aps.events.EventResetOpenAPSGui
-import app.aaps.plugins.aps.loopwhy.LoopWhy
-import app.aaps.plugins.aps.loopwhy.LoopWhyInput
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -92,9 +89,6 @@ class OpenAPSViewModel(
         }
 
         val sections = buildList {
-            // Loop Why (personal build): one plain-language line for this decision. Display only.
-            loopWhySection(lastAPSResult)?.let { add(it) }
-
             // --- Input parameters group ---
             add(OpenAPSSection(title = ApsStrings.openapsma_input_parameters_label, isGroupHeader = true))
 
@@ -229,34 +223,6 @@ class OpenAPSViewModel(
     }
 
     // --- Mapping functions ---
-
-    /** Plain-language "why" for the latest decision, built by fixed rules from the result itself (no AI, works offline). */
-    private fun loopWhySection(result: APSResult): OpenAPSSection? {
-        val rt = result.rawData() as? RT ?: return null
-        val reason = rt.reason.toString()
-        if (reason.isBlank()) return null
-        val explanation = LoopWhy.explain(
-            LoopWhyInput(
-                reason = reason,
-                bg = rt.bg,
-                delta = result.glucoseStatus?.delta ?: rt.tick?.replace("+", "")?.toDoubleOrNull(),
-                iob = rt.IOB ?: result.iob?.iob,
-                cob = rt.COB,
-                eventualBG = rt.eventualBG,
-                target = rt.targetBG,
-                smb = rt.units,
-                rate = rt.rate,
-                duration = rt.duration,
-                scheduledBasal = result.oapsProfile?.current_basal ?: result.oapsProfileAutoIsf?.current_basal,
-                sensitivityRatio = rt.sensitivityRatio,
-                insulinReq = rt.insulinReq
-            )
-        )
-        return OpenAPSSection(
-            title = TextRef.Literal("Why"),
-            rows = listOf(KeyValueRow("", explanation.text))
-        )
-    }
 
     private fun GlucoseStatus.toRows(): List<KeyValueRow> = listOf(
         KeyValueRow("glucose", glucose.toString()),

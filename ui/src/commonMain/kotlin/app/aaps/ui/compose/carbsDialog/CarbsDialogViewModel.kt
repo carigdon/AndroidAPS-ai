@@ -7,7 +7,6 @@ import app.aaps.core.data.configuration.Constants
 import app.aaps.core.data.model.TT
 import app.aaps.core.data.ue.Sources
 import app.aaps.core.data.ui.ConfirmationLine
-import app.aaps.core.data.ui.ConfirmationRole
 import app.aaps.core.interfaces.InterfacesStrings
 import app.aaps.core.interfaces.automation.Automation
 import app.aaps.core.interfaces.bolus.BatchAction
@@ -20,11 +19,6 @@ import app.aaps.core.interfaces.constraints.ConstraintsChecker
 import app.aaps.core.interfaces.db.PersistenceLayer
 import app.aaps.core.interfaces.iob.GlucoseStatusProvider
 import app.aaps.core.interfaces.iob.IobCobCalculator
-import app.aaps.core.interfaces.meal.AiFoodResult
-import app.aaps.core.interfaces.meal.FoodChoice
-import app.aaps.core.interfaces.meal.MealEstimator
-import app.aaps.core.interfaces.meal.MealLine
-import app.aaps.core.interfaces.plugin.ActivePlugin
 import app.aaps.core.interfaces.profile.ProfileUtil
 import app.aaps.core.interfaces.resources.TextResolver
 import app.aaps.core.interfaces.navigation.ElementType
@@ -53,8 +47,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlin.concurrent.Volatile
 import kotlin.math.max
@@ -81,9 +73,7 @@ class CarbsDialogViewModel(
     // Unqualified: the graph binds the one application scope with and without @ApplicationScope
     // (AppCoroutineBindings), so this is the same instance.
     private val appScope: CoroutineScope,
-    private val nsClient: NsClient,
-    // Meal estimator (personal build): used only to find that plugin, see [findMealEstimator].
-    private val activePlugin: ActivePlugin
+    private val nsClient: NsClient
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(CarbsDialogUiState())
@@ -95,12 +85,6 @@ class CarbsDialogViewModel(
 
         /** The MASTER prepared the batch and returned its merged confirmation [lines]; show them, then [commit] [bolusId]. */
         data class ShowConfirmation(val bolusId: Long, val lines: List<ConfirmationLine>) : SideEffect()
-
-        /** Meal estimator: the second confirmation, for the extended carbs, after the carbs now were recorded. */
-        data class ShowExtendedConfirmation(val bolusId: Long, val lines: List<ConfirmationLine>) : SideEffect()
-
-        /** Meal estimator: nothing more to confirm, close the dialog. */
-        data object Close : SideEffect()
     }
 
     private val _sideEffect = MutableSharedFlow<SideEffect>(
@@ -158,185 +142,6 @@ class CarbsDialogViewModel(
                 maxCarbsDurationHours = HardLimits.MAX_CARBS_DURATION_HOURS,
                 simpleMode = preferences.get(BooleanKey.GeneralSimpleMode)
             )
-        }
-        initializeMealEstimator()
-    }
-
-    // ---------------------------------------------------------------------------------------------
-    // Meal estimator (personal build). Advisory only: it fills the dialog's own fields when the user
-    // presses "Use these numbers", and the usual confirmation and the master's caps still decide what is
-    // recorded. With the plugin off nothing below runs and the dialog is stock.
-    // ---------------------------------------------------------------------------------------------
-
-    private var mealEstimator: MealEstimator? = null
-    private var mealFoods: List<FoodChoice> = emptyList()
-
-    /** The enabled Meal estimator plugin, or null. Looked up like Objectives, so no graph binding is needed. */
-    private fun findMealEstimator(): MealEstimator? =
-        activePlugin.getSpecificPluginsListByInterface(MealEstimator::class)
-            .firstOrNull { it.isEnabled() } as? MealEstimator
-
-    private suspend fun initializeMealEstimator() {
-        val estimator = runCatching { findMealEstimator() }.getOrNull() ?: return
-        mealEstimator = estimator
-        mealFoods = runCatching { estimator.foods() }.getOrDefault(emptyList())
-        val aiReady = runCatching { estimator.aiReady }.getOrDefault(false)
-        _uiState.update { it.copy(estimatorAvailable = true, estimatorFoodCount = mealFoods.size, estimatorAiReady = aiReady) }
-    }
-
-    private var aiJob: Job? = null
-
-    /**
-     * Optional AI lookup for a photo and/or the typed text. Advisory like the rest: the answer is a list of
-     * foods the user may add and adjust. Any failure (offline, no credit, odd answer) is shown as a line of
-     * text and the food list keeps working.
-     */
-    fun askEstimatorAi(photoJpeg: ByteArray? = null) {
-        val estimator = mealEstimator ?: return
-        val state = uiState.value
-        if (!state.estimatorAiReady || state.estimatorAiBusy) return
-        if (photoJpeg == null && state.estimatorQuery.isBlank()) return
-        val description = state.estimatorQuery.trim()
-        _uiState.update { it.copy(estimatorAiBusy = true, estimatorAiError = null, estimatorAiNote = null, estimatorAiResults = emptyList()) }
-        aiJob = viewModelScope.launch {
-            val result = try {
-                estimator.askAi(description, photoJpeg)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                AiFoodResult.Failed("The AI lookup failed. Your food list still works.")
-            }
-            _uiState.update {
-                when (result) {
-                    is AiFoodResult.Foods  -> it.copy(estimatorAiBusy = false, estimatorAiResults = result.foods, estimatorAiNote = result.note, estimatorAiListSize = result.listSize)
-                    is AiFoodResult.Failed -> it.copy(estimatorAiBusy = false, estimatorAiError = result.message)
-                }
-            }
-        }
-    }
-
-    fun cancelEstimatorAi() {
-        aiJob?.cancel()
-        aiJob = null
-        _uiState.update { it.copy(estimatorAiBusy = false) }
-    }
-
-    fun showEstimatorAiError(message: String) {
-        _uiState.update { it.copy(estimatorAiError = message) }
-    }
-
-    /** Adds one AI suggestion as a meal line, like a food from the list, and takes it off the suggestions. */
-    fun addEstimatorAiFood(food: FoodChoice) {
-        _uiState.update { it.copy(estimatorAiResults = it.estimatorAiResults - food) }
-        addEstimatorFood(food)
-    }
-
-    fun updateEstimatorQuery(query: String) {
-        val estimator = mealEstimator ?: return
-        _uiState.update { it.copy(estimatorQuery = query, estimatorResults = estimator.search(query, mealFoods)) }
-    }
-
-    fun addEstimatorFood(food: FoodChoice) {
-        setEstimatorLines(uiState.value.estimatorLines + MealLine(food, 1.0), clearQuery = true)
-    }
-
-    fun updateEstimatorServings(index: Int, servings: Double) {
-        val lines = uiState.value.estimatorLines
-        if (index !in lines.indices) return
-        val clamped = servings.coerceIn(0.0, 20.0)
-        setEstimatorLines(lines.mapIndexed { i, line -> if (i == index) line.copy(servings = clamped) else line })
-    }
-
-    fun removeEstimatorLine(index: Int) {
-        setEstimatorLines(uiState.value.estimatorLines.filterIndexed { i, _ -> i != index })
-    }
-
-    private fun setEstimatorLines(lines: List<MealLine>, clearQuery: Boolean = false) {
-        val estimator = mealEstimator ?: return
-        val estimate = if (lines.isEmpty()) null else estimator.estimate(lines)
-        _uiState.update {
-            it.copy(
-                estimatorLines = lines,
-                estimate = estimate,
-                estimatorQuery = if (clearQuery) "" else it.estimatorQuery,
-                estimatorResults = if (clearQuery) emptyList() else it.estimatorResults
-            )
-        }
-    }
-
-    /**
-     * Copies the estimate into the dialog. Carbs now go into the Carbs field. Extended carbs wait for a second
-     * confirmation after OK, because the master takes one carbs entry per confirmation. A meal with no carbs now
-     * puts the extended carbs straight into the dialog's own Carbs and Duration fields instead (stock eCarbs).
-     */
-    fun applyEstimate() {
-        val estimate = uiState.value.estimate ?: return
-        if (estimate.carbsNow == 0 && estimate.extendedCarbs > 0) {
-            updateCarbs(estimate.extendedCarbs)
-            updateDuration(estimate.extendedHours)
-            _uiState.update { it.copy(pendingExtendedCarbs = 0, pendingExtendedHours = 0, estimateAppliedAt = dateUtil.now()) }
-        } else {
-            updateCarbs(estimate.carbsNow)
-            updateDuration(0)
-            _uiState.update {
-                it.copy(
-                    pendingExtendedCarbs = estimate.extendedCarbs,
-                    pendingExtendedHours = estimate.extendedHours,
-                    estimateAppliedAt = dateUtil.now()
-                )
-            }
-        }
-    }
-
-    /** Drops the waiting extended carbs; the carbs now stay as entered. */
-    fun skipPendingExtendedCarbs() {
-        _uiState.update { it.copy(pendingExtendedCarbs = 0, pendingExtendedHours = 0) }
-    }
-
-    /** True when OK will be followed by the extended-carbs confirmation, so the screen must not close yet. */
-    fun waitsForExtendedCarbs(): Boolean = uiState.value.pendingExtendedCarbs > 0 && uiState.value.carbs > 0
-
-    /** After the carbs now were recorded: prepare the extended carbs as their own batch and ask again. */
-    private suspend fun prepareExtendedCarbs(state: CarbsDialogUiState) {
-        val label = rh.gs(InterfacesStrings.carbs)
-        if (dateUtil.now() - state.estimateAppliedAt > ESTIMATE_MAX_AGE_MS) {
-            rxBus.send(EventShowDialog.Ok(title = label, message = "Extended carbs were not entered: the meal estimate is more than 15 minutes old."))
-            _sideEffect.tryEmit(SideEffect.Close)
-            return
-        }
-        val action = BatchAction.Bolus(
-            insulin = 0.0, carbs = state.pendingExtendedCarbs, carbsTimeOffsetMinutes = state.timeOffsetMinutes.coerceAtLeast(0),
-            carbsDurationHours = state.pendingExtendedHours, recordOnly = false, notes = "Extended carbs from meal estimate",
-            timestamp = state.eventTime, iCfg = null, alarm = false
-        )
-        when (val prepared = batchExecutor.prepare(listOf(action), Sources.CarbDialog, label)) {
-            is ActionProgress.Prepared ->
-                _sideEffect.tryEmit(
-                    SideEffect.ShowExtendedConfirmation(
-                        prepared.id,
-                        listOf(ConfirmationLine(ConfirmationRole.INFO, "Second entry: extended carbs. Cancel keeps only the carbs you just entered.")) + prepared.lines
-                    )
-                )
-
-            is ActionProgress.Rejected -> {
-                rxBus.send(EventShowDialog.Ok(title = label, message = prepared.detail ?: rh.gs(prepared.reason.failText())))
-                _sideEffect.tryEmit(SideEffect.Close)
-            }
-
-            else                       -> _sideEffect.tryEmit(SideEffect.Close)
-        }
-    }
-
-    /** Confirms the extended carbs batch prepared by [prepareExtendedCarbs]. */
-    fun commitExtended(bolusId: Long) {
-        appScope.launch {
-            val label = rh.gs(InterfacesStrings.carbs)
-            val result = batchExecutor.commit(bolusId, Sources.CarbDialog, label)
-            if (result is ActionProgress.Rejected) {
-                if (result.reason.isNotDeliveryError())
-                    rxBus.send(EventShowDialog.Ok(title = label, message = rh.gs(result.reason.failText())))
-                else if (!config.AAPSCLIENT) result.detail?.let { _sideEffect.tryEmit(SideEffect.ShowDeliveryError(it)) }
-            }
         }
     }
 
@@ -549,11 +354,6 @@ class CarbsDialogViewModel(
                 else if (!config.AAPSCLIENT) result.detail?.let { _sideEffect.tryEmit(SideEffect.ShowDeliveryError(it)) }
             }
             automation.removeAutomationEventEatReminder()
-            // Meal estimator: the extended carbs follow as their own confirmation once the carbs now are in.
-            if (state != null && state.pendingExtendedCarbs > 0 && state.carbs > 0) {
-                if (result is ActionProgress.Applied) prepareExtendedCarbs(state)
-                else _sideEffect.tryEmit(SideEffect.Close)
-            }
         }
     }
 
@@ -596,11 +396,5 @@ class CarbsDialogViewModel(
                     )
                 )
         }
-    }
-
-    private companion object {
-
-        /** Same 15 minutes as the prototype: an older estimate is dropped rather than entered. */
-        const val ESTIMATE_MAX_AGE_MS = 15 * 60 * 1000L
     }
 }

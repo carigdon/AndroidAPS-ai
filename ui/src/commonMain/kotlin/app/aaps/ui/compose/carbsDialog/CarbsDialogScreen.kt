@@ -98,8 +98,6 @@ fun CarbsDialogScreen(
     var showButtonSettings by rememberSaveable { mutableStateOf(false) }
     // The master's prepared confirmation (bolusId + its merged lines), set via the ShowConfirmation side effect.
     var confirmation by remember { mutableStateOf<Pair<Long, List<ConfirmationLine>>?>(null) }
-    // Meal estimator: the second confirmation, for extended carbs, after the carbs now were recorded.
-    var extendedConfirmation by remember { mutableStateOf<Pair<Long, List<ConfirmationLine>>?>(null) }
 
     // Observe side effects
     LaunchedEffect(Unit) {
@@ -116,14 +114,6 @@ fun CarbsDialogScreen(
                 is CarbsDialogViewModel.SideEffect.ShowConfirmation -> {
                     confirmation = effect.bolusId to effect.lines
                 }
-
-                is CarbsDialogViewModel.SideEffect.ShowExtendedConfirmation -> {
-                    extendedConfirmation = effect.bolusId to effect.lines
-                }
-
-                is CarbsDialogViewModel.SideEffect.Close -> {
-                    onNavigateBack()
-                }
             }
         }
     }
@@ -134,30 +124,11 @@ fun CarbsDialogScreen(
             elementType = ElementType.CARBS,
             lines = lines,
             onConfirm = {
-                // Meal estimator: with extended carbs waiting, stay open for their own confirmation.
-                val waitsForExtended = viewModel.waitsForExtendedCarbs()
                 viewModel.commit(bolusId)
                 confirmation = null
-                if (!waitsForExtended) onNavigateBack()
+                onNavigateBack()
             },
             onDismiss = { confirmation = null }
-        )
-    }
-
-    // Meal estimator: second confirmation. Cancel keeps only the carbs now, which are already recorded.
-    extendedConfirmation?.let { (bolusId, lines) ->
-        ElementConfirmationDialog(
-            elementType = ElementType.CARBS,
-            lines = lines,
-            onConfirm = {
-                viewModel.commitExtended(bolusId)
-                extendedConfirmation = null
-                onNavigateBack()
-            },
-            onDismiss = {
-                extendedConfirmation = null
-                onNavigateBack()
-            }
         )
     }
 
@@ -223,24 +194,7 @@ fun CarbsDialogScreen(
             { showButtonSettings = true }
         },
         onNavigateBack = onNavigateBack,
-        onConfirmClick = { viewModel.prepareAndConfirm() },
-        estimatorPanel = if (!uiState.estimatorAvailable) null else {
-            {
-                MealEstimatorPanel(
-                    uiState = uiState,
-                    onQueryChange = viewModel::updateEstimatorQuery,
-                    onAddFood = viewModel::addEstimatorFood,
-                    onServingsChange = viewModel::updateEstimatorServings,
-                    onRemoveLine = viewModel::removeEstimatorLine,
-                    onApply = viewModel::applyEstimate,
-                    onSkipExtended = viewModel::skipPendingExtendedCarbs,
-                    onAskAi = viewModel::askEstimatorAi,
-                    onAddAiFood = viewModel::addEstimatorAiFood,
-                    onCancelAi = viewModel::cancelEstimatorAi,
-                    onAiError = viewModel::showEstimatorAiError
-                )
-            }
-        }
+        onConfirmClick = { viewModel.prepareAndConfirm() }
     )
 }
 
@@ -269,9 +223,7 @@ internal fun CarbsDialogContent(
     onTimeClick: () -> Unit,
     onSettingsClick: (() -> Unit)?,
     onNavigateBack: () -> Unit,
-    onConfirmClick: () -> Unit,
-    // Meal estimator (personal build): null, the default, leaves the dialog as stock.
-    estimatorPanel: (@Composable () -> Unit)? = null
+    onConfirmClick: () -> Unit
 ) {
     val focusManager = LocalFocusManager.current
 
@@ -366,9 +318,6 @@ internal fun CarbsDialogContent(
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
                 )
             }
-
-            // --- Meal estimator (personal build), only while its plugin is enabled ---
-            estimatorPanel?.invoke()
 
             // --- Card 2: Carbs + Duration + Bolus Reminder + Carb Time ---
             Card(
