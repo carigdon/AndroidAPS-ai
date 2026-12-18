@@ -21,6 +21,7 @@ data class PluginSource(val name: String, val plugins: Map<Int, PluginBase>)
  *   600-630   smoothing                                   :plugins:smoothing
  *   700-710   calibration                                 :plugins:calibration
  *   800-860   constraints (safety, objectives, …)         :plugins:constraints
+ *   905       meal estimator (personal build)             :plugins:mealestimator
  *   1000      VirtualPump (all configs)                   :pump:virtual
  *   1010+     real pump drivers (@PumpDriver, step 10)    :pump:* modules
  * ```
