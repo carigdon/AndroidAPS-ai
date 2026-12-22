@@ -124,8 +124,10 @@ class CarbsDialogViewModel(
         // A temp target needs a higher role than carbs. Without it the hypo target is not ticked for the user,
         // or the carbs for a low would be refused together with it.
         val canSetTempTarget = nsClient.clientRole.value.allows(ElementType.TEMP_TARGET_MANAGEMENT.role)
-        // Auto-detect hypo condition
-        val autoHypo = canSetTempTarget && detectAutoHypo(now)
+        // Auto-detect hypo condition. Meal estimator (personal build): its setting can stop the dialog from
+        // ticking the hypo target by itself; with the plugin off this is stock (ticked when low).
+        val hypoAutoTick = runCatching { findMealEstimator()?.autoHypoTarget }.getOrNull() ?: true
+        val autoHypo = canSetTempTarget && hypoAutoTick && detectAutoHypo(now)
 
         _uiState.update {
             CarbsDialogUiState(
@@ -549,6 +551,13 @@ class CarbsDialogViewModel(
                 else if (!config.AAPSCLIENT) result.detail?.let { _sideEffect.tryEmit(SideEffect.ShowDeliveryError(it)) }
             }
             automation.removeAutomationEventEatReminder()
+            // Meal estimator: once the meal is recorded, add its counted AI guesses to the Nightscout food list.
+            // Runs on its own; offline or without a token it saves nothing and changes nothing else.
+            if (result is ActionProgress.Applied && state != null && state.estimateAppliedAt > 0L) {
+                val estimator = mealEstimator
+                val lines = state.estimatorLines
+                if (estimator != null && lines.isNotEmpty()) appScope.launch { runCatching { estimator.saveAiFoods(lines) } }
+            }
             // Meal estimator: the extended carbs follow as their own confirmation once the carbs now are in.
             if (state != null && state.pendingExtendedCarbs > 0 && state.carbs > 0) {
                 if (result is ActionProgress.Applied) prepareExtendedCarbs(state)

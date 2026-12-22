@@ -35,6 +35,19 @@ interface MealEstimator {
      */
     suspend fun askAi(description: String, photoJpeg: ByteArray?): AiFoodResult =
         AiFoodResult.Failed("The AI lookup is off.")
+
+    /**
+     * Whether the Carbs dialog may tick the hypo temp target by itself when BG is low. True is stock AAPS, and
+     * is what the dialog does while this plugin is off.
+     */
+    val autoHypoTarget: Boolean get() = true
+
+    /**
+     * After a meal was recorded: adds each AI guess among the counted [lines] that is not in the food list yet
+     * to the user's Nightscout food list (and the AAPS food table). Needs a network and the Nightscout token;
+     * any failure is logged and skipped, never thrown. Returns how many foods were added.
+     */
+    suspend fun saveAiFoods(lines: List<MealLine>): Int = 0
 }
 
 /** Category given to foods that came from the AI lookup, so the panel can mark them as guesses. */

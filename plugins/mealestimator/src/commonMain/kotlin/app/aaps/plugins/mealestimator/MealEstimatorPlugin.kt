@@ -2,6 +2,8 @@ package app.aaps.plugins.mealestimator
 
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Restaurant
+import app.aaps.core.data.model.FD
+import app.aaps.core.data.model.IDs
 import app.aaps.core.data.plugin.PluginType
 import app.aaps.core.interfaces.db.PersistenceLayer
 import app.aaps.core.interfaces.logging.AAPSLogger
@@ -16,20 +18,22 @@ import app.aaps.core.interfaces.plugin.PluginBase
 import app.aaps.core.interfaces.plugin.PluginBaseWithPreferences
 import app.aaps.core.interfaces.plugin.PluginDescription
 import app.aaps.core.interfaces.resources.TextResolver
+import app.aaps.core.keys.StringKey
 import app.aaps.core.keys.interfaces.Preferences
 import app.aaps.core.keys.interfaces.TextRef
 import app.aaps.core.ui.compose.preference.PreferenceSubScreenDef
 import app.aaps.plugins.mealestimator.estimator.AiFoodClient
+import app.aaps.plugins.mealestimator.estimator.AiFoodSaver
 import app.aaps.plugins.mealestimator.estimator.AiListMatcher
 import app.aaps.plugins.mealestimator.estimator.FoodMatcher
 import app.aaps.plugins.mealestimator.estimator.MealRuleSettings
 import app.aaps.plugins.mealestimator.estimator.MealRules
 import app.aaps.plugins.mealestimator.estimator.SmallFpuMeals
-import app.aaps.plugins.mealestimator.keys.SMALL_FPU_ADD_TO_CARBS_NOW
-import app.aaps.plugins.mealestimator.keys.SMALL_FPU_ONE_HOUR
 import app.aaps.plugins.mealestimator.keys.MealEstimatorBooleanKey
 import app.aaps.plugins.mealestimator.keys.MealEstimatorIntKey
 import app.aaps.plugins.mealestimator.keys.MealEstimatorStringKey
+import app.aaps.plugins.mealestimator.keys.SMALL_FPU_ADD_TO_CARBS_NOW
+import app.aaps.plugins.mealestimator.keys.SMALL_FPU_ONE_HOUR
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesIntoMap
 import dev.zacsweers.metro.Inject
@@ -38,6 +42,14 @@ import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.binding
 import io.ktor.client.HttpClient
 import io.ktor.client.plugins.HttpTimeout
+import io.ktor.client.request.parameter
+import io.ktor.client.request.post
+import io.ktor.client.request.setBody
+import io.ktor.client.statement.bodyAsText
+import io.ktor.http.ContentType
+import io.ktor.http.contentType
+import io.ktor.http.isSuccess
+import kotlinx.coroutines.CancellationException
 
 /**
  * Meal estimator (personal build).
@@ -98,16 +110,16 @@ class MealEstimatorPlugin(
      * The optional AI lookup. Only used when the user turned it on and typed an OpenRouter key; with no key or
      * no signal every call fails softly and the panel keeps working from the food list. Created on first use.
      */
-    private val aiClient by lazy {
-        AiFoodClient(
-            HttpClient {
-                install(HttpTimeout) {
-                    connectTimeoutMillis = 10_000
-                    requestTimeoutMillis = 60_000
-                }
+    private val http by lazy {
+        HttpClient {
+            install(HttpTimeout) {
+                connectTimeoutMillis = 10_000
+                requestTimeoutMillis = 60_000
             }
-        )
+        }
     }
+
+    private val aiClient by lazy { AiFoodClient(http) }
 
     override val aiReady: Boolean
         get() = isEnabled() &&
@@ -135,6 +147,64 @@ class MealEstimatorPlugin(
         return result.copy(foods = AiListMatcher.applyFoodList(result.foods, list, result.listPicks), listSize = list.size)
     }
 
+    override val autoHypoTarget: Boolean
+        get() = preferences.get(MealEstimatorBooleanKey.AutoHypoTarget)
+
+    /**
+     * Adds the counted AI guesses that are new to the user's Nightscout food list (category "AI"), then to the
+     * AAPS food table with the Nightscout id, so they show in the list at once and are not added twice. Uses the
+     * NSClient address and token. Offline, or with no token, nothing is saved and the meal is unaffected.
+     */
+    override suspend fun saveAiFoods(lines: List<MealLine>): Int {
+        if (!isEnabled() || !preferences.get(MealEstimatorBooleanKey.SaveAiFoods)) return 0
+        val known = runCatching { foods() }.getOrNull() ?: return 0
+        val toSave = AiFoodSaver.toSave(lines, known.map { it.name })
+        if (toSave.isEmpty()) return 0
+        val url = AiFoodSaver.foodsUrl(preferences.get(StringKey.NsClientUrl))
+        val token = preferences.get(StringKey.NsClientAccessToken).trim()
+        if (url == null || token.isEmpty()) {
+            aapsLogger.info(LTag.CORE, "MealEstimator: ${toSave.size} AI food(s) not saved to Nightscout: no NSClient address or token")
+            return 0
+        }
+        var saved = 0
+        for (food in toSave) {
+            try {
+                val response = http.post(url) {
+                    parameter("token", token)
+                    contentType(ContentType.Application.Json)
+                    setBody(AiFoodSaver.record(food).toString())
+                }
+                if (!response.status.isSuccess()) {
+                    aapsLogger.info(LTag.CORE, "MealEstimator: Nightscout refused AI food \"${food.name}\": HTTP ${response.status.value}")
+                    continue
+                }
+                val nsId = AiFoodSaver.createdId(response.bodyAsText())
+                persistenceLayer.insertOrUpdateFood(
+                    FD(
+                        name = food.name,
+                        category = AiFoodSaver.CATEGORY,
+                        subCategory = "",
+                        portion = 1.0,
+                        carbs = AiFoodSaver.grams(food.carbs),
+                        fat = AiFoodSaver.grams(food.fat),
+                        protein = AiFoodSaver.grams(food.protein),
+                        energy = 0,
+                        unit = food.unit,
+                        gi = 0,
+                        ids = IDs(nightscoutId = nsId)
+                    )
+                )
+                saved++
+                aapsLogger.info(LTag.CORE, "MealEstimator: added AI food \"${food.name}\" to Nightscout (id $nsId)")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                aapsLogger.info(LTag.CORE, "MealEstimator: couldn't save AI food \"${food.name}\" to Nightscout: ${e.message}")
+            }
+        }
+        return saved
+    }
+
     internal fun settings() = MealRuleSettings(
         suggestExtendedCarbs = preferences.get(MealEstimatorBooleanKey.SuggestExtendedCarbs),
         extendedCarbsPerFpu = preferences.get(MealEstimatorIntKey.ExtendedCarbsPerFpu),
@@ -160,7 +230,9 @@ class MealEstimatorPlugin(
             MealEstimatorIntKey.SecondLookGrams,
             MealEstimatorBooleanKey.AskAi,
             MealEstimatorStringKey.OpenRouterApiKey,
-            MealEstimatorStringKey.AiModel
+            MealEstimatorStringKey.AiModel,
+            MealEstimatorBooleanKey.SaveAiFoods,
+            MealEstimatorBooleanKey.AutoHypoTarget
         ),
         icon = pluginDescription.icon
     )

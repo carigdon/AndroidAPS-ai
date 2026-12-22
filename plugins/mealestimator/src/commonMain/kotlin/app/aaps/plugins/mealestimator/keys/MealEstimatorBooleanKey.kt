@@ -30,4 +30,16 @@ enum class MealEstimatorBooleanKey(
         title = TextRef.Literal("Ask AI about photos and foods not in your list"),
         summary = TextRef.Literal("Uses your OpenRouter key and a network. Off, or with no signal, the panel works from your food list only")
     ),
+    SaveAiFoods(
+        key = "meal_estimator_save_ai_foods",
+        defaultValue = true,
+        title = TextRef.Literal("Add AI-guessed foods to your Nightscout food list"),
+        summary = TextRef.Literal("After you record a meal, each counted AI guess not in your list is added in the category \"AI\". Uses your NSClient address and token")
+    ),
+    AutoHypoTarget(
+        key = "meal_estimator_auto_hypo_target",
+        defaultValue = false,
+        title = TextRef.Literal("Tick the hypo temp target when BG is low"),
+        summary = TextRef.Literal("Off: the Carbs dialog leaves it unticked and you tick it yourself. On, or with this plugin off: stock AAPS ticks it for you")
+    ),
 }
