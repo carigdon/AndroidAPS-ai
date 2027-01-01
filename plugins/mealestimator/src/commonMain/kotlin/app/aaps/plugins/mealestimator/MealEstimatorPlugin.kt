@@ -179,6 +179,13 @@ class MealEstimatorPlugin(
                     continue
                 }
                 val nsId = AiFoodSaver.createdId(response.bodyAsText())
+                if (nsId == null) {
+                    // Since 4.0.2 AAPS uploads a local food that has no Nightscout id, which would add this one a
+                    // second time. It is in Nightscout already, so the next food load brings it here with its id.
+                    saved++
+                    aapsLogger.info(LTag.CORE, "MealEstimator: added AI food \"${food.name}\" to Nightscout, it comes back with the next food load")
+                    continue
+                }
                 persistenceLayer.insertOrUpdateFood(
                     FD(
                         name = food.name,
